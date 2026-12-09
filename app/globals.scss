@@ -1,0 +1,22 @@
+@use "./styles/variables";
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-family-base);
+}
+
+button,
+input {
+  font: inherit;
+}

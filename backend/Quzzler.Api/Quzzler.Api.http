@@ -1,0 +1,4 @@
+@Quzzler.Api_HostAddress = http://localhost:5171
+
+GET {{Quzzler.Api_HostAddress}}/health
+Accept: application/json

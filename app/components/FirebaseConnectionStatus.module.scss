@@ -1,0 +1,14 @@
+.status {
+  margin: 0.75rem 0 0;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.status[data-status="connected"] {
+  color: var(--color-success);
+}
+
+.status[data-status="error"] {
+  color: var(--color-error);
+}
