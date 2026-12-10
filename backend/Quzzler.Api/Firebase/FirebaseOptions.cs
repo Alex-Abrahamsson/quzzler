@@ -4,6 +4,8 @@ public sealed class FirebaseOptions
 {
     public const string SectionName = "Firebase";
 
+    public string ProjectId { get; set; } = "";
+
     public string DatabaseUrl { get; set; } = "";
 
     // Local development: path to the service account file (kept outside the repo).

@@ -1,10 +1,14 @@
 using System.Security.Cryptography;
 using System.Text;
 using Quzzler.Api.Firebase;
+using Quzzler.Api.Questions;
 
 namespace Quzzler.Api.Rooms;
 
-public sealed class RoomService(RealtimeDatabaseClient database)
+public sealed class RoomService(
+    RealtimeDatabaseClient database,
+    QuestionRepository questionBank,
+    IConfiguration configuration)
 {
     private const int QuestionSeconds = 20;
     private const string CodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -67,7 +71,16 @@ public sealed class RoomService(RealtimeDatabaseClient database)
             return StartStatus.NoPlayers;
         }
 
-        var updates = QuestionUpdates(code, 0);
+        var questionCount = configuration.GetValue("Rooms:QuestionsPerGame", 10);
+        var questions = await questionBank.PickRandomAsync(questionCount, ct);
+        if (questions.Count == 0)
+        {
+            return StartStatus.NoQuestions;
+        }
+
+        var updates = QuestionUpdates(code, 0, questions[0]);
+        updates[$"roomSecrets/{code}/questions"] = questions;
+        updates[$"rooms/{code}/questionCount"] = questions.Count;
         await database.UpdateAsync("", updates, ct);
 
         return StartStatus.Started;
@@ -138,8 +151,9 @@ public sealed class RoomService(RealtimeDatabaseClient database)
         if (room.State == nameof(RoomState.Reveal) && room.CurrentQuestion is { } previous)
         {
             var next = previous.Index + 1;
+            var nextQuestion = await database.GetAsync<Question>($"roomSecrets/{code}/questions/{next}", ct);
 
-            if (next >= QuestionBank.Questions.Count)
+            if (nextQuestion is null)
             {
                 await database.UpdateAsync("", new Dictionary<string, object?>
                 {
@@ -152,7 +166,7 @@ public sealed class RoomService(RealtimeDatabaseClient database)
             }
             else
             {
-                await database.UpdateAsync("", QuestionUpdates(code, next), ct);
+                await database.UpdateAsync("", QuestionUpdates(code, next, nextQuestion), ct);
             }
 
             return AdvanceStatus.Advanced;
@@ -161,9 +175,54 @@ public sealed class RoomService(RealtimeDatabaseClient database)
         return AdvanceStatus.InvalidState;
     }
 
-    private static Dictionary<string, object?> QuestionUpdates(string code, int index)
+    public async Task<RestartStatus> RestartAsync(string code, string hostKey, CancellationToken ct)
     {
-        var question = QuestionBank.Questions[index];
+        code = code.Trim().ToUpperInvariant();
+
+        var secrets = await database.GetAsync<RoomSecrets>($"roomSecrets/{code}", ct);
+        if (secrets is null)
+        {
+            return RestartStatus.RoomNotFound;
+        }
+
+        if (!CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(secrets.HostKey),
+                Encoding.UTF8.GetBytes(hostKey ?? "")))
+        {
+            return RestartStatus.Forbidden;
+        }
+
+        var state = await database.GetAsync<string>($"rooms/{code}/state", ct);
+        if (state is null)
+        {
+            return RestartStatus.RoomNotFound;
+        }
+
+        if (state != nameof(RoomState.Finished))
+        {
+            return RestartStatus.NotFinished;
+        }
+
+        // Same room and players, back to the lobby with a clean scoreboard.
+        await database.UpdateAsync("", new Dictionary<string, object?>
+        {
+            [$"rooms/{code}/state"] = nameof(RoomState.Waiting),
+            [$"rooms/{code}/scores"] = null,
+            [$"rooms/{code}/currentQuestion"] = null,
+            [$"rooms/{code}/reveal"] = null,
+            [$"rooms/{code}/answered"] = null,
+            [$"rooms/{code}/createdAt"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            [$"roomSecrets/{code}/answers"] = null,
+            [$"roomSecrets/{code}/correctIndex"] = null,
+            [$"roomSecrets/{code}/questions"] = null,
+            [$"rooms/{code}/questionCount"] = null,
+        }, ct);
+
+        return RestartStatus.Restarted;
+    }
+
+    private static Dictionary<string, object?> QuestionUpdates(string code, int index, Question question)
+    {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         return new Dictionary<string, object?>
@@ -276,6 +335,14 @@ public sealed record JoinResult(JoinStatus Status, string? Code = null, string? 
     public static JoinResult Joined(string code, string playerId) => new(JoinStatus.Joined, code, playerId);
 }
 
+public enum RestartStatus
+{
+    Restarted,
+    RoomNotFound,
+    Forbidden,
+    NotFinished,
+}
+
 public enum AdvanceStatus
 {
     Advanced,
@@ -303,6 +370,7 @@ public enum StartStatus
     Forbidden,
     AlreadyStarted,
     NoPlayers,
+    NoQuestions,
 }
 
 public enum JoinStatus

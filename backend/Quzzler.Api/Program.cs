@@ -6,7 +6,10 @@ var allowedOrigins = builder.Configuration.GetSection("AllowedOrigins").Get<stri
 builder.Services.Configure<Quzzler.Api.Firebase.FirebaseOptions>(
     builder.Configuration.GetSection(Quzzler.Api.Firebase.FirebaseOptions.SectionName));
 builder.Services.AddHttpClient<Quzzler.Api.Firebase.RealtimeDatabaseClient>();
+builder.Services.AddSingleton<Quzzler.Api.Questions.QuestionRepository>();
+builder.Services.AddHostedService<Quzzler.Api.Questions.QuestionSeedService>();
 builder.Services.AddScoped<Quzzler.Api.Rooms.RoomService>();
+builder.Services.AddHostedService<Quzzler.Api.Rooms.RoomCleanupService>();
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();

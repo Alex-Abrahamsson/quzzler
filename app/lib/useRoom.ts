@@ -28,6 +28,7 @@ export type Room = {
   scores: Record<string, number>;
   reveal: Reveal | null;
   currentQuestion: Question | null;
+  questionCount: number;
 };
 
 type RoomSnapshot = {
@@ -37,6 +38,7 @@ type RoomSnapshot = {
   answered?: Record<string, boolean>;
   scores?: Record<string, number>;
   reveal?: Reveal;
+  questionCount?: number;
   currentQuestion?: Question;
 };
 
@@ -55,6 +57,7 @@ export function useRoom(code: string): Room | null | undefined {
           answered: value.answered ?? {},
           scores: value.scores ?? {},
           reveal: value.reveal ?? null,
+          questionCount: value.questionCount ?? 0,
           players: Object.values(value.players ?? {}).sort(
             (a, b) => a.joinedAt - b.joinedAt,
           ),

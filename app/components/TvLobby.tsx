@@ -1,9 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ApiError, advanceRoom, createRoom, startRoom } from "../lib/api";
+import { QRCodeSVG } from "qrcode.react";
+import {
+  ApiError,
+  advanceRoom,
+  createRoom,
+  restartRoom,
+  startRoom,
+} from "../lib/api";
+import { hostSession, type HostSession } from "../lib/session";
 import { useRoom, type Room } from "../lib/useRoom";
 import AnswerOptions from "./AnswerOptions";
+import TimerBar from "./TimerBar";
 import styles from "./TvLobby.module.scss";
 
 const REVEAL_MS = 6000;
@@ -37,23 +46,47 @@ function Scoreboard({
 }
 
 export default function TvLobby() {
-  const [session, setSession] = useState<{
-    code: string;
-    hostKey: string;
-  } | null>(null);
+  const [ready, setReady] = useState(false);
+  const [session, setSession] = useState<HostSession | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+
+    void Promise.resolve().then(() => {
+      if (active) {
+        setSession(hostSession.load());
+        setReady(true);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function handleCreate() {
     setBusy(true);
     setError("");
     try {
-      setSession(await createRoom());
+      const created = await createRoom();
+      hostSession.save(created);
+      setSession(created);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Något gick fel.");
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleReset() {
+    hostSession.clear();
+    setSession(null);
+  }
+
+  if (!ready) {
+    return null;
   }
 
   if (!session) {
@@ -68,14 +101,41 @@ export default function TvLobby() {
     );
   }
 
-  return <Lobby code={session.code} hostKey={session.hostKey} />;
+  return (
+    <Lobby
+      code={session.code}
+      hostKey={session.hostKey}
+      onReset={handleReset}
+    />
+  );
 }
 
-function Lobby({ code, hostKey }: { code: string; hostKey: string }) {
+function Lobby({
+  code,
+  hostKey,
+  onReset,
+}: {
+  code: string;
+  hostKey: string;
+  onReset: () => void;
+}) {
   const room = useRoom(code);
   const players = room?.players ?? [];
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [retry, setRetry] = useState(0);
+
+  async function handleRestart() {
+    setBusy(true);
+    setError("");
+    try {
+      await restartRoom(code, hostKey);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Något gick fel.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleStart() {
     setBusy(true);
@@ -106,17 +166,37 @@ function Lobby({ code, hostKey }: { code: string; hostKey: string }) {
     }
 
     const timer = setTimeout(() => {
-      advanceRoom(code, hostKey).catch(() => undefined);
+      // The server decides; if it is not ready yet (e.g. clock skew), try again.
+      advanceRoom(code, hostKey).catch(() =>
+        setTimeout(() => setRetry((r) => r + 1), 1000),
+      );
     }, delay);
 
     return () => clearTimeout(timer);
-  }, [state, questionIndex, endsAt, everyoneAnswered, code, hostKey]);
+  }, [state, questionIndex, endsAt, everyoneAnswered, code, hostKey, retry]);
+
+  if (room === null) {
+    return (
+      <main className={styles.screen}>
+        <h1 className={styles.title}>Rummet finns inte längre</h1>
+        <button className={styles.button} onClick={onReset}>
+          Skapa nytt rum
+        </button>
+      </main>
+    );
+  }
 
   if (room?.state === "Playing" && room.currentQuestion) {
     return (
       <main className={styles.screen}>
-        <p className={styles.hint}>Fråga {room.currentQuestion.index + 1}</p>
+        <p className={styles.hint}>
+          Fråga {room.currentQuestion.index + 1} av {room.questionCount}
+        </p>
         <h1 className={styles.question}>{room.currentQuestion.text}</h1>
+        <TimerBar
+          endsAt={room.currentQuestion.endsAt}
+          startedAt={room.currentQuestion.startedAt}
+        />
         <AnswerOptions large options={room.currentQuestion.options} />
         <p className={styles.hint}>
           {answeredCount} av {players.length} har svarat
@@ -144,14 +224,32 @@ function Lobby({ code, hostKey }: { code: string; hostKey: string }) {
       <main className={styles.screen}>
         <h1 className={styles.title}>Slutresultat</h1>
         <Scoreboard room={room} />
+        <div className={styles.actions}>
+          <button className={styles.button} disabled={busy} onClick={handleRestart}>
+            {busy ? "Startar om..." : "Spela igen"}
+          </button>
+          <button className={styles.secondaryButton} onClick={onReset}>
+            Nytt rum
+          </button>
+        </div>
+        {error && <p className={styles.error}>{error}</p>}
       </main>
     );
   }
 
+  const joinUrl = `${process.env.NEXT_PUBLIC_SITE_URL || window.location.origin}/join?code=${code}`;
+
   return (
     <main className={styles.screen}>
-      <p className={styles.hint}>Gå till mobilen och ange rumskod</p>
-      <p className={styles.code}>{code}</p>
+      <div className={styles.joinInfo}>
+        <div className={styles.qr}>
+          <QRCodeSVG size={220} value={joinUrl} />
+        </div>
+        <div>
+          <p className={styles.hint}>Skanna eller ange rumskod</p>
+          <p className={styles.code}>{code}</p>
+        </div>
+      </div>
       <h2 className={styles.subtitle}>Spelare ({players.length})</h2>
       <ul className={styles.players}>
         {players.map((player) => (

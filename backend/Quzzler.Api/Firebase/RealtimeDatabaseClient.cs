@@ -27,7 +27,7 @@ public sealed class RealtimeDatabaseClient
 
         _http = http;
         _databaseUrl = settings.DatabaseUrl.TrimEnd('/');
-        _credential = LoadCredential(settings).CreateScoped(Scopes);
+        _credential = FirebaseCredentials.Load(settings).CreateScoped(Scopes);
     }
 
     public async Task SetAsync<T>(string path, T value, CancellationToken ct = default)
@@ -54,6 +54,15 @@ public sealed class RealtimeDatabaseClient
         response.EnsureSuccessStatusCode();
     }
 
+    public async Task<IReadOnlyCollection<string>> GetKeysAsync(string path, CancellationToken ct = default)
+    {
+        using var request = await CreateRequestAsync(HttpMethod.Get, path, ct, "shallow=true");
+        using var response = await _http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        var keys = await response.Content.ReadFromJsonAsync<Dictionary<string, bool>>(ct);
+        return keys?.Keys ?? (IReadOnlyCollection<string>)[];
+    }
+
     public async Task DeleteAsync(string path, CancellationToken ct = default)
     {
         using var request = await CreateRequestAsync(HttpMethod.Delete, path, ct);
@@ -61,27 +70,13 @@ public sealed class RealtimeDatabaseClient
         response.EnsureSuccessStatusCode();
     }
 
-    private async Task<HttpRequestMessage> CreateRequestAsync(HttpMethod method, string path, CancellationToken ct)
+    private async Task<HttpRequestMessage> CreateRequestAsync(
+        HttpMethod method, string path, CancellationToken ct, string? query = null)
     {
         var token = await ((ITokenAccess)_credential).GetAccessTokenForRequestAsync(cancellationToken: ct);
-        var request = new HttpRequestMessage(method, $"{_databaseUrl}/{path.Trim('/')}.json");
+        var url = $"{_databaseUrl}/{path.Trim('/')}.json" + (query is null ? "" : $"?{query}");
+        var request = new HttpRequestMessage(method, url);
         request.Headers.Authorization = new("Bearer", token);
         return request;
-    }
-
-    private static GoogleCredential LoadCredential(FirebaseOptions settings)
-    {
-        if (!string.IsNullOrWhiteSpace(settings.CredentialsJson))
-        {
-            return GoogleCredential.FromJson(settings.CredentialsJson);
-        }
-
-        if (!string.IsNullOrWhiteSpace(settings.CredentialsPath))
-        {
-            return GoogleCredential.FromFile(settings.CredentialsPath);
-        }
-
-        throw new InvalidOperationException(
-            "Configure Firebase:CredentialsPath (local) or Firebase:CredentialsJson (Azure).");
     }
 }

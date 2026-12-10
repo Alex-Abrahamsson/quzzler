@@ -48,6 +48,12 @@ export async function sendAnswer(
   });
 }
 
+export async function restartRoom(code: string, hostKey: string) {
+  await post<unknown>(`/api/rooms/${encodeURIComponent(code)}/restart`, {
+    hostKey,
+  });
+}
+
 export async function advanceRoom(code: string, hostKey: string) {
   await post<unknown>(`/api/rooms/${encodeURIComponent(code)}/advance`, {
     hostKey,

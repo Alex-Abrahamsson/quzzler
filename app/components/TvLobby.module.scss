@@ -109,3 +109,37 @@
     font-style: normal;
   }
 }
+
+.joinInfo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3rem;
+  align-items: center;
+  justify-content: center;
+}
+
+.qr {
+  padding: 1rem;
+  border-radius: var(--radius-card);
+  background: #fff;
+  box-shadow: var(--shadow-card);
+  line-height: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  justify-content: center;
+}
+
+.secondaryButton {
+  padding: 1rem 2.5rem;
+  border: 2px solid var(--color-accent);
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--color-accent);
+  font-size: 1.5rem;
+  font-weight: 700;
+  cursor: pointer;
+}
