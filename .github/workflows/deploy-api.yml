@@ -1,0 +1,80 @@
+name: Deploy API to Azure
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "backend/**"
+      - "global.json"
+      - ".github/workflows/deploy-api.yml"
+      - "scripts/setup-azure.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-api
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: "10.0.x"
+      - name: Test API
+        run: dotnet test backend/Quzzler.sln --configuration Release --verbosity minimal
+      - name: Publish and package API
+        run: |
+          dotnet publish backend/Quzzler.Api/Quzzler.Api.csproj \
+            --configuration Release --output artifacts/api
+          cd artifacts/api
+          zip -qr ../api.zip .
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: api
+          path: artifacts/api.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      APP_NAME: ${{ vars.AZURE_API_APP_NAME }}
+      APP_URL: ${{ vars.AZURE_API_URL }}
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+    steps:
+      - name: Check deployment configuration
+        run: |
+          test -n "$APP_NAME" || { echo "AZURE_API_APP_NAME is missing"; exit 1; }
+          test -n "$APP_URL" || { echo "AZURE_API_URL is missing"; exit 1; }
+          test -n "$RESOURCE_GROUP" || { echo "AZURE_RESOURCE_GROUP is missing"; exit 1; }
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: api
+          path: artifact
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
+        with:
+          app-name: ${{ env.APP_NAME }}
+          resource-group-name: ${{ env.RESOURCE_GROUP }}
+          package: artifact/api.zip
+          startup-command: dotnet Quzzler.Api.dll
+      - name: Check deployed API
+        run: |
+          curl --fail --silent --show-error --retry 12 --retry-all-errors \
+            --retry-delay 5 --max-time 30 "$APP_URL/health"

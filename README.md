@@ -33,14 +33,16 @@ dotnet build backend/Quzzler.sln
 
 Run the round-rule tests with `dotnet test backend/Quzzler.sln`.
 
-The local API test endpoint is `/api/test`. For deployment, configure
-`NEXT_PUBLIC_API_BASE_URL` and `NEXT_PUBLIC_SITE_URL` (used in the join QR code)
-for the frontend, and `AllowedOrigins__0`, `Firebase__DatabaseUrl` and
-`Firebase__CredentialsJson` for the API.
+The local API test endpoint is `/api/test`.
+
+For automatic, independently filtered deployments from `master` to two Azure
+App Services, see [Deployment to Azure](docs/deployment.md). The setup script
+configures Azure resources, GitHub OIDC, Firebase settings and public build variables.
 
 The API removes rooms older than `RoomCleanup:MaxAgeHours` (default 6) every
-`RoomCleanup:IntervalMinutes` (default 30). On Azure App Service, enable
-**Always On** so the background cleanup keeps running.
+`RoomCleanup:IntervalMinutes` (default 30), with an immediate cleanup at startup.
+On Azure Free F1, cleanup pauses while the API is asleep and resumes on startup.
+On Basic or higher, **Always On** keeps background cleanup running.
 
 Questions live in the Firestore `questions` collection
 (`category`, `text`, `options` (4), `correctIndex`). If the collection is empty
