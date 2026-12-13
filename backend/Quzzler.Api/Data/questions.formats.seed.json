@@ -1,0 +1,62 @@
+{
+  "quzzler-sort-numbers": {
+    "kind": "Sort", "category": "Allmänt",
+    "text": "Sortera talen från minst till störst.",
+    "options": ["Hundra", "Ett", "Tusen", "Tio"], "correctOrder": [1, 3, 0, 2]
+  },
+  "quzzler-sort-planets": {
+    "kind": "Sort", "category": "Vetenskap",
+    "text": "Sortera planeterna från närmast till längst från solen.",
+    "options": ["Mars", "Jorden", "Merkurius", "Venus"], "correctOrder": [2, 3, 1, 0]
+  },
+  "quzzler-sort-seasons": {
+    "kind": "Sort", "category": "Allmänt",
+    "text": "Sortera årstiderna i årets ordning, med våren först.",
+    "options": ["Höst", "Vår", "Vinter", "Sommar"], "correctOrder": [1, 3, 0, 2]
+  },
+  "quzzler-number-spider": {
+    "kind": "Number", "category": "Vetenskap",
+    "text": "Hur många ben har en spindel?", "correctNumber": 8
+  },
+  "quzzler-number-day": {
+    "kind": "Number", "category": "Allmänt",
+    "text": "Hur många minuter går det på ett dygn?", "correctNumber": 1440
+  },
+  "quzzler-number-tower": {
+    "kind": "Number", "category": "Geografi",
+    "text": "Hur högt är Eiffeltornet i meter, utan antenner?", "correctNumber": 300
+  },
+  "quzzler-image-circle": {
+    "kind": "Image", "category": "Allmänt",
+    "text": "Vilken geometrisk figur visas?",
+    "options": ["Triangel", "Sexhörning", "Cirkel", "Rektangel"], "correctIndex": 2,
+    "mediaUrl": "/media/shape-circle.svg"
+  },
+  "quzzler-image-triangle": {
+    "kind": "Image", "category": "Allmänt",
+    "text": "Vilken geometrisk figur visas?",
+    "options": ["Triangel", "Sexhörning", "Cirkel", "Rektangel"], "correctIndex": 0,
+    "mediaUrl": "/media/shape-triangle.svg"
+  },
+  "quzzler-image-rectangle": {
+    "kind": "Image", "category": "Allmänt",
+    "text": "Vilken geometrisk figur visas?",
+    "options": ["Triangel", "Sexhörning", "Cirkel", "Rektangel"], "correctIndex": 3,
+    "mediaUrl": "/media/shape-rectangle.svg"
+  },
+  "quzzler-audio-one": {
+    "kind": "Audio", "category": "Allmänt", "text": "Hur många pip hör du?",
+    "options": ["Ett", "Två", "Tre", "Fyra"], "correctIndex": 0,
+    "mediaUrl": "/media/beeps-1.wav"
+  },
+  "quzzler-audio-two": {
+    "kind": "Audio", "category": "Allmänt", "text": "Hur många pip hör du?",
+    "options": ["Ett", "Två", "Tre", "Fyra"], "correctIndex": 1,
+    "mediaUrl": "/media/beeps-2.wav"
+  },
+  "quzzler-audio-three": {
+    "kind": "Audio", "category": "Allmänt", "text": "Hur många pip hör du?",
+    "options": ["Ett", "Två", "Tre", "Fyra"], "correctIndex": 2,
+    "mediaUrl": "/media/beeps-3.wav"
+  }
+}

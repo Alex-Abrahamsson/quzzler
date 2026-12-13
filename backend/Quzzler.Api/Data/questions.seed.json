@@ -1,0 +1,552 @@
+[
+  {
+    "category": "Geografi",
+    "text": "Vad är Sveriges huvudstad?",
+    "options": [
+      "Göteborg",
+      "Stockholm",
+      "Malmö",
+      "Uppsala"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Geografi",
+    "text": "Vilken är Sveriges största sjö?",
+    "options": [
+      "Vättern",
+      "Mälaren",
+      "Vänern",
+      "Storsjön"
+    ],
+    "correctIndex": 2
+  },
+  {
+    "category": "Geografi",
+    "text": "Vilket är Sveriges högsta berg?",
+    "options": [
+      "Kebnekaise",
+      "Sarektjåkkå",
+      "Helagsfjället",
+      "Åreskutan"
+    ],
+    "correctIndex": 0
+  },
+  {
+    "category": "Geografi",
+    "text": "Vad heter Norges huvudstad?",
+    "options": [
+      "Bergen",
+      "Oslo",
+      "Trondheim",
+      "Stavanger"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Geografi",
+    "text": "I vilken världsdel ligger Egypten?",
+    "options": [
+      "Asien",
+      "Afrika",
+      "Europa",
+      "Oceanien"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Geografi",
+    "text": "Vad heter Australiens huvudstad?",
+    "options": [
+      "Sydney",
+      "Melbourne",
+      "Canberra",
+      "Perth"
+    ],
+    "correctIndex": 2
+  },
+  {
+    "category": "Geografi",
+    "text": "Vilket hav ligger mellan norra Sverige och Finland?",
+    "options": [
+      "Bottenviken",
+      "Skagerrak",
+      "Kattegatt",
+      "Rigabukten"
+    ],
+    "correctIndex": 0
+  },
+  {
+    "category": "Geografi",
+    "text": "Vilket är Sveriges största landskap?",
+    "options": [
+      "Jämtland",
+      "Dalarna",
+      "Lappland",
+      "Hälsingland"
+    ],
+    "correctIndex": 2
+  },
+  {
+    "category": "Geografi",
+    "text": "I vilket land ligger Machu Picchu?",
+    "options": [
+      "Mexiko",
+      "Peru",
+      "Chile",
+      "Bolivia"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Geografi",
+    "text": "Vilket land har flest invånare?",
+    "options": [
+      "Kina",
+      "USA",
+      "Indien",
+      "Indonesien"
+    ],
+    "correctIndex": 2
+  },
+  {
+    "category": "Historia",
+    "text": "Vilket år landade människan på månen?",
+    "options": [
+      "1959",
+      "1969",
+      "1979",
+      "1989"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Historia",
+    "text": "Vilket år föll Berlinmuren?",
+    "options": [
+      "1985",
+      "1989",
+      "1991",
+      "1993"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Historia",
+    "text": "Vem var USA:s första president?",
+    "options": [
+      "Abraham Lincoln",
+      "Thomas Jefferson",
+      "George Washington",
+      "John Adams"
+    ],
+    "correctIndex": 2
+  },
+  {
+    "category": "Historia",
+    "text": "Vilket år valdes Gustav Vasa till kung?",
+    "options": [
+      "1397",
+      "1523",
+      "1611",
+      "1718"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Historia",
+    "text": "Vilket år sjönk Titanic?",
+    "options": [
+      "1905",
+      "1912",
+      "1918",
+      "1923"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Historia",
+    "text": "Vad hette regalskeppet som sjönk i Stockholm 1628?",
+    "options": [
+      "Kronan",
+      "Vasa",
+      "Mars",
+      "Svärdet"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Historia",
+    "text": "Vilket år började andra världskriget?",
+    "options": [
+      "1914",
+      "1936",
+      "1939",
+      "1941"
+    ],
+    "correctIndex": 2
+  },
+  {
+    "category": "Historia",
+    "text": "Vilken civilisation byggde pyramiderna i Giza?",
+    "options": [
+      "Romarna",
+      "Egyptierna",
+      "Grekerna",
+      "Perserna"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Historia",
+    "text": "Vilket år gick Sverige med i EU?",
+    "options": [
+      "1986",
+      "1992",
+      "1995",
+      "2001"
+    ],
+    "correctIndex": 2
+  },
+  {
+    "category": "Vetenskap",
+    "text": "Hur många ben har en spindel?",
+    "options": [
+      "Sex",
+      "Åtta",
+      "Tio",
+      "Fyra"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Vetenskap",
+    "text": "Vilken planet är närmast solen?",
+    "options": [
+      "Venus",
+      "Mars",
+      "Merkurius",
+      "Jorden"
+    ],
+    "correctIndex": 2
+  },
+  {
+    "category": "Vetenskap",
+    "text": "Vad är den kemiska beteckningen för guld?",
+    "options": [
+      "Ag",
+      "Au",
+      "Gd",
+      "Go"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Vetenskap",
+    "text": "Vid hur många grader kokar vatten vid havsytan?",
+    "options": [
+      "90",
+      "100",
+      "110",
+      "120"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Vetenskap",
+    "text": "Vilken är solsystemets största planet?",
+    "options": [
+      "Saturnus",
+      "Jupiter",
+      "Neptunus",
+      "Uranus"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Vetenskap",
+    "text": "Hur många ben har en vuxen människa?",
+    "options": [
+      "186",
+      "206",
+      "226",
+      "256"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Vetenskap",
+    "text": "Vilket är världens största djur?",
+    "options": [
+      "Afrikansk elefant",
+      "Blåval",
+      "Valhaj",
+      "Kaskelot"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Vetenskap",
+    "text": "Vilken gas tar växter upp vid fotosyntes?",
+    "options": [
+      "Syre",
+      "Kväve",
+      "Koldioxid",
+      "Väte"
+    ],
+    "correctIndex": 2
+  },
+  {
+    "category": "Vetenskap",
+    "text": "Hur många hjärtan har en bläckfisk?",
+    "options": [
+      "Ett",
+      "Två",
+      "Tre",
+      "Fyra"
+    ],
+    "correctIndex": 2
+  },
+  {
+    "category": "Vetenskap",
+    "text": "Vilket organ producerar insulin?",
+    "options": [
+      "Levern",
+      "Bukspottkörteln",
+      "Njurarna",
+      "Mjälten"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Sport",
+    "text": "Hur många spelare har ett fotbollslag på planen?",
+    "options": [
+      "9",
+      "10",
+      "11",
+      "12"
+    ],
+    "correctIndex": 2
+  },
+  {
+    "category": "Sport",
+    "text": "I vilken sport tävlade Björn Borg?",
+    "options": [
+      "Golf",
+      "Tennis",
+      "Ishockey",
+      "Friidrott"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Sport",
+    "text": "Hur ofta hålls sommar-OS?",
+    "options": [
+      "Vartannat år",
+      "Vart tredje år",
+      "Vart fjärde år",
+      "Vart femte år"
+    ],
+    "correctIndex": 2
+  },
+  {
+    "category": "Sport",
+    "text": "Vilket land har vunnit flest VM-guld i herrfotboll?",
+    "options": [
+      "Tyskland",
+      "Italien",
+      "Argentina",
+      "Brasilien"
+    ],
+    "correctIndex": 3
+  },
+  {
+    "category": "Sport",
+    "text": "Hur långt är ett maratonlopp?",
+    "options": [
+      "40 km",
+      "42,195 km",
+      "45 km",
+      "50 km"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Sport",
+    "text": "Hur många perioder spelas i en ishockeymatch?",
+    "options": [
+      "2",
+      "3",
+      "4",
+      "5"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Sport",
+    "text": "Vad heter skidloppet mellan Sälen och Mora?",
+    "options": [
+      "Vasaloppet",
+      "Engelbrektsloppet",
+      "Birkebeinerrennet",
+      "Finlandiahiihto"
+    ],
+    "correctIndex": 0
+  },
+  {
+    "category": "Nöje",
+    "text": "Med vilken låt vann ABBA Eurovision 1974?",
+    "options": [
+      "Dancing Queen",
+      "Waterloo",
+      "Mamma Mia",
+      "SOS"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Nöje",
+    "text": "Vem skrev böckerna om Pippi Långstrump?",
+    "options": [
+      "Astrid Lindgren",
+      "Selma Lagerlöf",
+      "Elsa Beskow",
+      "Maria Gripe"
+    ],
+    "correctIndex": 0
+  },
+  {
+    "category": "Nöje",
+    "text": "Vad heter trollkarlsskolan i Harry Potter?",
+    "options": [
+      "Durmstrang",
+      "Hogwarts",
+      "Beauxbatons",
+      "Ilvermorny"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Nöje",
+    "text": "Vilket år vann Loreen Eurovision med Euphoria?",
+    "options": [
+      "2010",
+      "2012",
+      "2014",
+      "2016"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Nöje",
+    "text": "Vem regisserade filmen Jurassic Park?",
+    "options": [
+      "James Cameron",
+      "Steven Spielberg",
+      "George Lucas",
+      "Ridley Scott"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Nöje",
+    "text": "Vilket instrument har normalt 88 tangenter?",
+    "options": [
+      "Orgel",
+      "Piano",
+      "Dragspel",
+      "Synthesizer"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Nöje",
+    "text": "Vad heter Kalle Ankas flickvän?",
+    "options": [
+      "Kajsa Anka",
+      "Mimmi Pigg",
+      "Klarabella Ko",
+      "Gittan Gås"
+    ],
+    "correctIndex": 0
+  },
+  {
+    "category": "Allmänt",
+    "text": "Från vilket land kommer pizzan ursprungligen?",
+    "options": [
+      "Grekland",
+      "Italien",
+      "Spanien",
+      "Frankrike"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Allmänt",
+    "text": "Vad är huvudingrediensen i guacamole?",
+    "options": [
+      "Tomat",
+      "Avokado",
+      "Lime",
+      "Paprika"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Allmänt",
+    "text": "Vilken veckodag infaller midsommarafton i Sverige?",
+    "options": [
+      "Torsdag",
+      "Fredag",
+      "Lördag",
+      "Söndag"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Allmänt",
+    "text": "Hur många dagar har ett skottår?",
+    "options": [
+      "364",
+      "365",
+      "366",
+      "367"
+    ],
+    "correctIndex": 2
+  },
+  {
+    "category": "Allmänt",
+    "text": "Vilken färg får man om man blandar blått och gult?",
+    "options": [
+      "Lila",
+      "Grönt",
+      "Orange",
+      "Brunt"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Allmänt",
+    "text": "Hur många minuter går det på ett dygn?",
+    "options": [
+      "1 240",
+      "1 440",
+      "1 640",
+      "1 840"
+    ],
+    "correctIndex": 1
+  },
+  {
+    "category": "Allmänt",
+    "text": "Vad kallas en sexhörning?",
+    "options": [
+      "Pentagon",
+      "Hexagon",
+      "Heptagon",
+      "Oktagon"
+    ],
+    "correctIndex": 1
+  }
+]

@@ -1,0 +1,19 @@
+.track {
+  width: 100%;
+  height: 0.75rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-border);
+}
+
+.bar {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transform-origin: left;
+  transition: background-color 0.3s;
+
+  &[data-low="true"] {
+    background: var(--color-error);
+  }
+}

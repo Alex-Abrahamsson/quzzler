@@ -17,23 +17,26 @@ public sealed class RoomsController(RoomService rooms) : ControllerBase
     [HttpPost("{code}/start")]
     public async Task<IActionResult> Start(string code, StartRoomRequest request, CancellationToken ct)
     {
-        var status = await rooms.StartAsync(code, request.HostKey, ct);
+        var status = await rooms.StartAsync(code, request.HostKey, request.Mode, ct);
 
         return status switch
         {
             StartStatus.Started => NoContent(),
+            StartStatus.InvalidMode => BadRequest(new { error = "Ogiltig spelform." }),
             StartStatus.RoomNotFound => NotFound(new { error = "Rummet finns inte." }),
             StartStatus.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new { error = "Du styr inte det här rummet." }),
             StartStatus.NoPlayers => Conflict(new { error = "Minst en spelare måste ha gått med." }),
-            StartStatus.NoQuestions => Conflict(new { error = "Frågebanken är tom." }),
+            StartStatus.NoOpponents => Conflict(new { error = "Utslagning behöver minst två spelare." }),
+            StartStatus.NoQuestions => Conflict(new { error = "Det finns inga giltiga frågor för vald spelform." }),
+            StartStatus.NoBonusQuestions => Conflict(new { error = "Frågebanken behöver fler frågor för bonusrundan." }),
             _ => Conflict(new { error = "Spelet har redan startat." }),
         };
     }
 
     [HttpPost("{code}/advance")]
-    public async Task<IActionResult> Advance(string code, StartRoomRequest request, CancellationToken ct)
+    public async Task<IActionResult> Advance(string code, AdvanceRoomRequest request, CancellationToken ct)
     {
-        var status = await rooms.AdvanceAsync(code, request.HostKey, ct);
+        var status = await rooms.AdvanceAsync(code, request.HostKey, request.ExpectedState, request.ExpectedVersion, ct);
 
         return status switch
         {
@@ -41,6 +44,7 @@ public sealed class RoomsController(RoomService rooms) : ControllerBase
             AdvanceStatus.RoomNotFound => NotFound(new { error = "Rummet finns inte." }),
             AdvanceStatus.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new { error = "Du styr inte det här rummet." }),
             AdvanceStatus.NotReady => Conflict(new { error = "Frågan pågår fortfarande." }),
+            AdvanceStatus.Stale => Conflict(new { error = "Spelet har redan gått vidare." }),
             _ => Conflict(new { error = "Går inte att gå vidare just nu." }),
         };
     }
@@ -59,22 +63,61 @@ public sealed class RoomsController(RoomService rooms) : ControllerBase
         };
     }
 
+    [HttpPost("{code}/wheel/stop")]
+    public async Task<IActionResult> StopWheel(string code, StopWheelRequest request, CancellationToken ct)
+    {
+        var status = await rooms.StopWheelAsync(code, request.PlayerId, request.PlayerKey, request.WheelStartedAt, ct);
+        return status switch
+        {
+            StopWheelStatus.Stopped => NoContent(),
+            StopWheelStatus.RoomNotFound => NotFound(new { error = "Rummet finns inte." }),
+            StopWheelStatus.Forbidden => StatusCode(StatusCodes.Status403Forbidden,
+                new { error = "Bara vinnaren kan stoppa hjulet från sin mobil." }),
+            StopWheelStatus.TooLate => Conflict(new { error = "Tiden är slut. Hjulet stoppas automatiskt." }),
+            _ => Conflict(new { error = "Hjulet snurrar inte längre." }),
+        };
+    }
+
     [HttpPost("{code}/answer")]
     public async Task<IActionResult> Answer(string code, AnswerRequest request, CancellationToken ct)
     {
-        var status = await rooms.AnswerAsync(code, request.PlayerId, request.OptionIndex, ct);
+        var status = await rooms.AnswerAsync(code, request, ct);
 
         return status switch
         {
             AnswerStatus.Accepted => NoContent(),
+            AnswerStatus.Forbidden => StatusCode(StatusCodes.Status403Forbidden,
+                new { error = "Du får inte besvara den här frågan från denna mobil." }),
+            AnswerStatus.Stale => Conflict(new { error = "Det svaret gäller en tidigare fråga." }),
+            AnswerStatus.Eliminated => Conflict(new { error = "Du är utslagen ur rundan." }),
             AnswerStatus.RoomNotFound or AnswerStatus.PlayerNotFound =>
                 NotFound(new { error = "Rummet eller spelaren finns inte." }),
-            AnswerStatus.InvalidOption => BadRequest(new { error = "Ogiltigt svarsalternativ." }),
+            AnswerStatus.InvalidOption => BadRequest(new { error = "Ogiltigt svar för denna frågetyp." }),
             AnswerStatus.AlreadyAnswered => Conflict(new { error = "Du har redan svarat." }),
             AnswerStatus.TooLate => Conflict(new { error = "Tiden är slut." }),
             _ => Conflict(new { error = "Ingen fråga pågår." }),
         };
     }
+
+    [HttpPost("{code}/bet")]
+    public async Task<IActionResult> Bet(string code, BetRequest request, CancellationToken ct) =>
+        PlayerActionResponse(await rooms.BetAsync(code, request, ct));
+
+    [HttpPost("{code}/bonus/choice")]
+    public async Task<IActionResult> ChooseBonus(string code, BonusChoiceRequest request, CancellationToken ct) =>
+        PlayerActionResponse(await rooms.ChooseBonusAsync(code, request, ct));
+
+    private IActionResult PlayerActionResponse(PlayerActionStatus status) => status switch
+    {
+        PlayerActionStatus.Accepted => NoContent(),
+        PlayerActionStatus.RoomNotFound => NotFound(new { error = "Rummet finns inte." }),
+        PlayerActionStatus.Forbidden => StatusCode(StatusCodes.Status403Forbidden,
+            new { error = "Du får inte göra detta val från denna mobil." }),
+        PlayerActionStatus.InvalidAmount => BadRequest(new { error = "Satsa mellan 0 och dina tillgängliga poäng." }),
+        PlayerActionStatus.AlreadySubmitted => Conflict(new { error = "Ditt val är redan skickat." }),
+        PlayerActionStatus.TooLate => Conflict(new { error = "Tiden för valet är slut." }),
+        _ => Conflict(new { error = "Det går inte att göra valet just nu." }),
+    };
 
     [HttpPost("{code}/join")]
     public async Task<ActionResult<JoinRoomResponse>> Join(string code, JoinRoomRequest request, CancellationToken ct)
@@ -89,7 +132,7 @@ public sealed class RoomsController(RoomService rooms) : ControllerBase
 
         return result.Status switch
         {
-            JoinStatus.Joined => Ok(new JoinRoomResponse(result.Code!, result.PlayerId!)),
+            JoinStatus.Joined => Ok(new JoinRoomResponse(result.Code!, result.PlayerId!, result.PlayerKey!)),
             JoinStatus.RoomNotFound => NotFound(new { error = "Rummet finns inte." }),
             JoinStatus.AlreadyStarted => Conflict(new { error = "Spelet har redan startat." }),
             _ => Conflict(new { error = "Rummet är fullt." }),

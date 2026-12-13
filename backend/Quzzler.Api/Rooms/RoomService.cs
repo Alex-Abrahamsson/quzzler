@@ -5,7 +5,7 @@ using Quzzler.Api.Questions;
 
 namespace Quzzler.Api.Rooms;
 
-public sealed class RoomService(
+public sealed partial class RoomService(
     RealtimeDatabaseClient database,
     QuestionRepository questionBank,
     IConfiguration configuration)
@@ -14,6 +14,26 @@ public sealed class RoomService(
     private const string CodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ";
     private const int CodeLength = 4;
     private const int MaxPlayers = 8;
+    private const int IntroSeconds = 6;
+    // Serialize room changes within one API instance, without retaining a lock per room.
+    private static readonly SemaphoreSlim[] RoomLocks =
+        Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+
+    private static async Task<T> InRoomAsync<T>(
+        string code, Func<string, Task<T>> action, CancellationToken ct)
+    {
+        code = code.Trim().ToUpperInvariant();
+        var gate = RoomLocks[StringComparer.Ordinal.GetHashCode(code) & 63];
+        await gate.WaitAsync(ct);
+        try
+        {
+            return await action(code);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
 
     public async Task<(string Code, string HostKey)> CreateAsync(CancellationToken ct)
     {
@@ -37,9 +57,16 @@ public sealed class RoomService(
         throw new InvalidOperationException("Could not allocate a unique room code.");
     }
 
-    public async Task<StartStatus> StartAsync(string code, string hostKey, CancellationToken ct)
+    public Task<StartStatus> StartAsync(string code, string hostKey, string mode, CancellationToken ct) =>
+        InRoomAsync(code, normalized => StartCoreAsync(normalized, hostKey, mode, ct), ct);
+
+    private async Task<StartStatus> StartCoreAsync(string code, string hostKey, string mode, CancellationToken ct)
     {
-        code = code.Trim().ToUpperInvariant();
+        if (!Enum.TryParse<GameMode>(mode, out var gameMode) || gameMode.ToString() != mode ||
+            !Enum.IsDefined(gameMode))
+        {
+            return StartStatus.InvalidMode;
+        }
 
         var secrets = await database.GetAsync<RoomSecrets>($"roomSecrets/{code}", ct);
         if (secrets is null)
@@ -70,26 +97,45 @@ public sealed class RoomService(
         {
             return StartStatus.NoPlayers;
         }
+        if (mode == "Elimination" && players.Count < 2) return StartStatus.NoOpponents;
 
-        var questionCount = configuration.GetValue("Rooms:QuestionsPerGame", 10);
-        var questions = await questionBank.PickRandomAsync(questionCount, ct);
-        if (questions.Count == 0)
+        var questionCount = mode == "Final" ? 1 : configuration.GetValue("Rooms:QuestionsPerGame", 10);
+        var kind = mode is "Sort" or "Number" or "Image" or "Audio" ? mode : "Choice";
+        var pool = await questionBank.PickRandomAsync(
+            mode is "DoubleOrNothing" or "Mixed" ? questionCount * 2 : questionCount, ct, kind);
+        var questions = pool.Take(questionCount).ToArray();
+        if (questions.Length == 0)
         {
             return StartStatus.NoQuestions;
         }
 
-        var updates = QuestionUpdates(code, 0, questions[0]);
+        var rounds = RoundRules.Build(Enum.Parse<GameMode>(mode), questions.Length);
+        var bonusIndexes = rounds.Where(round => round.Type == nameof(GameMode.DoubleOrNothing))
+            .SelectMany(round => Enumerable.Range(round.FirstQuestionIndex, round.QuestionCount)).ToArray();
+        if (pool.Count < questions.Length + bonusIndexes.Length) return StartStatus.NoBonusQuestions;
+        var bonusQuestions = bonusIndexes.Select((index, offset) => (index, question: pool[questions.Length + offset]))
+            .ToDictionary(item => item.index.ToString(), item => item.question);
+        var updates = IntroUpdates(code, rounds[0]);
         updates[$"roomSecrets/{code}/questions"] = questions;
-        updates[$"rooms/{code}/questionCount"] = questions.Count;
+        updates[$"roomSecrets/{code}/bonusQuestions"] = bonusQuestions.Count == 0 ? null : bonusQuestions;
+        updates[$"rooms/{code}/questionCount"] = questions.Length;
+        updates[$"rooms/{code}/rounds"] = rounds;
+        if (mode == "Final")
+            updates[$"rooms/{code}/scores"] = players.Keys.ToDictionary(id => id, _ => 1000);
+        if (mode == "Elimination")
+            updates[$"rooms/{code}/lives"] = players.Keys.ToDictionary(id => id, _ => 2);
         await database.UpdateAsync("", updates, ct);
 
         return StartStatus.Started;
     }
 
-    public async Task<AdvanceStatus> AdvanceAsync(string code, string hostKey, CancellationToken ct)
-    {
-        code = code.Trim().ToUpperInvariant();
+    public Task<AdvanceStatus> AdvanceAsync(
+        string code, string hostKey, string? expectedState, long? expectedVersion, CancellationToken ct) =>
+        InRoomAsync(code, normalized => AdvanceCoreAsync(normalized, hostKey, expectedState, expectedVersion, ct), ct);
 
+    private async Task<AdvanceStatus> AdvanceCoreAsync(
+        string code, string hostKey, string? expectedState, long? expectedVersion, CancellationToken ct)
+    {
         var secrets = await database.GetAsync<RoomSecrets>($"roomSecrets/{code}", ct);
         if (secrets is null)
         {
@@ -109,76 +155,260 @@ public sealed class RoomService(
             return AdvanceStatus.RoomNotFound;
         }
 
+        if (expectedState is not null &&
+            (room.State != expectedState ||
+             (room.CurrentQuestion?.StartedAt ?? room.Betting?.StartedAt ?? room.IntroEndsAt) != expectedVersion))
+        {
+            return AdvanceStatus.Stale;
+        }
+
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        if (room.State == nameof(RoomState.RoundIntro))
+        {
+            if (room.IntroEndsAt is not { } introEndsAt ||
+                room.Rounds is not { } rounds || room.RoundIndex >= rounds.Length)
+            {
+                return AdvanceStatus.InvalidState;
+            }
+
+            if (now < introEndsAt)
+            {
+                return AdvanceStatus.NotReady;
+            }
+
+            var index = rounds[room.RoundIndex].FirstQuestionIndex;
+            var firstQuestion = await database.GetAsync<Question>($"roomSecrets/{code}/questions/{index}", ct)
+                ?? throw new InvalidOperationException("The round's first question is missing.");
+            await database.UpdateAsync("", PrepareQuestionUpdates(code, index, firstQuestion, rounds[room.RoundIndex].Type), ct);
+            return AdvanceStatus.Advanced;
+        }
+
+        if (room.State == nameof(RoomState.Betting) && room.Betting is { } betting)
+        {
+            var players = await database.GetAsync<Dictionary<string, PlayerRecord>>($"rooms/{code}/players", ct) ?? [];
+            var bets = await database.GetAsync<Dictionary<string, int>>($"roomSecrets/{code}/bets", ct) ?? [];
+            if (now < betting.EndsAt && players.Keys.Any(id => !bets.ContainsKey(id))) return AdvanceStatus.NotReady;
+            var finalQuestion = await database.GetAsync<Question>($"roomSecrets/{code}/questions/{betting.QuestionIndex}", ct)
+                ?? throw new InvalidOperationException("Final question is missing.");
+            await database.UpdateAsync("", QuestionUpdates(code, betting.QuestionIndex, finalQuestion), ct);
+            return AdvanceStatus.Advanced;
+        }
+
+        if (room.State == nameof(RoomState.BonusOffer) && room.Bonus is { } offered)
+        {
+            if (now < offered.EndsAt) return AdvanceStatus.NotReady;
+            await NextQuestionAsync(code, room, ct);
+            return AdvanceStatus.Advanced;
+        }
+
+        if (room.State == nameof(RoomState.BonusPlaying) && room.CurrentQuestion is { } bonusQuestion &&
+            room.Bonus is { } bonus)
+        {
+            var answer = await database.GetAsync<AnswerRecord>($"roomSecrets/{code}/answers/{bonus.WinnerId}", ct);
+            if (now < bonusQuestion.EndsAt && answer is null) return AdvanceStatus.NotReady;
+            var scores = await database.GetAsync<Dictionary<string, int>>($"rooms/{code}/scores", ct) ?? [];
+            var delta = RiskRules.BonusDelta(bonus, answer);
+            scores[bonus.WinnerId] = scores.GetValueOrDefault(bonus.WinnerId) + delta;
+            var counts = new int[bonusQuestion.Options?.Length ?? 0];
+            if (answer is not null) counts[answer.OptionIndex] = 1;
+            await database.UpdateAsync("", new Dictionary<string, object?>
+            {
+                [$"rooms/{code}/state"] = nameof(RoomState.BonusReveal),
+                [$"rooms/{code}/scores"] = scores,
+                [$"rooms/{code}/bonus"] = bonus with { Delta = delta, ResultEndsAt = now + 5000 },
+                [$"rooms/{code}/reveal"] = new RevealRecord(secrets.CorrectIndex ?? -1, counts,
+                    new() { [bonus.WinnerId] = delta }, new() { [bonus.WinnerId] = answer?.IsCorrect == true }),
+            }, ct);
+            return AdvanceStatus.Advanced;
+        }
+
+        if (room.State == nameof(RoomState.BonusReveal))
+        {
+            if (room.Bonus?.ResultEndsAt is not { } deadline) return AdvanceStatus.InvalidState;
+            if (now < deadline) return AdvanceStatus.NotReady;
+            await NextQuestionAsync(code, room, ct);
+            return AdvanceStatus.Advanced;
+        }
 
         if (room.State == nameof(RoomState.Playing) && room.CurrentQuestion is { } question)
         {
             var players = await database.GetAsync<Dictionary<string, PlayerRecord>>($"rooms/{code}/players", ct) ?? [];
             var answers = await database.GetAsync<Dictionary<string, AnswerRecord>>($"roomSecrets/{code}/answers", ct) ?? [];
+            var eligible = players.Keys.Where(id => room.Lives is null || room.Lives.GetValueOrDefault(id) > 0).ToArray();
 
-            if (now < question.EndsAt && answers.Count < players.Count)
+            if (now < question.EndsAt && eligible.Any(id => !answers.ContainsKey(id)))
             {
                 return AdvanceStatus.NotReady;
             }
 
             var scores = await database.GetAsync<Dictionary<string, int>>($"rooms/{code}/scores", ct) ?? [];
-            var counts = new int[question.Options.Length];
-            var gained = new Dictionary<string, int>();
+            var counts = new int[question.Options?.Length ?? 0];
+            var roundType = room.Rounds?[room.RoundIndex].Type ?? nameof(GameMode.Standard);
+            var bets = roundType == nameof(GameMode.Final)
+                ? await database.GetAsync<Dictionary<string, int>>($"roomSecrets/{code}/bets", ct) ?? []
+                : null;
+            var gained = bets is not null ? RiskRules.WagerScore(players.Keys, answers, bets)
+                : RoundRules.Score(roundType, players.Keys, answers);
+            var correct = players.Keys.ToDictionary(id => id, id => answers.TryGetValue(id, out var answer) && answer.IsCorrect);
+            var correctOrder = question.Kind == "Sort"
+                ? await database.GetAsync<int[]>($"roomSecrets/{code}/correctOrder", ct) : null;
+            var correctNumber = question.Kind == "Number"
+                ? await database.GetAsync<double?>($"roomSecrets/{code}/correctNumber", ct) : null;
+            if (question.Kind == "Number")
+            {
+                correct = FormatRules.Nearest(players.Keys, answers,
+                    correctNumber ?? throw new InvalidOperationException("Numeric answer is missing."));
+                gained = correct.ToDictionary(player => player.Key, player => player.Value ? 1000 : 0);
+            }
+            LifeResult? lifeResult = null;
+            if (room.Lives is not null)
+            {
+                var round = room.Rounds![room.RoundIndex];
+                lifeResult = LifeRules.Reveal(room.Lives, correct,
+                    question.Index + 1 == round.FirstQuestionIndex + round.QuestionCount, room.SuddenDeath);
+                if (lifeResult.Winners is { } winners)
+                    foreach (var id in winners) gained[id] += 1000;
+            }
 
             foreach (var playerId in players.Keys)
             {
-                var points = 0;
-                if (answers.TryGetValue(playerId, out var answer))
+                if (answers.TryGetValue(playerId, out var answer) && answer.OptionIndex >= 0)
                 {
                     counts[answer.OptionIndex]++;
-                    points = answer.Points;
                 }
 
-                gained[playerId] = points;
-                scores[playerId] = scores.GetValueOrDefault(playerId) + points;
+                scores[playerId] = scores.GetValueOrDefault(playerId) + gained[playerId];
             }
 
-            await database.UpdateAsync("", new Dictionary<string, object?>
+            var revealUpdates = new Dictionary<string, object?>
             {
                 [$"rooms/{code}/state"] = nameof(RoomState.Reveal),
                 [$"rooms/{code}/scores"] = scores,
-                [$"rooms/{code}/reveal"] = new RevealRecord(secrets.CorrectIndex ?? -1, counts, gained),
-            }, ct);
+                [$"rooms/{code}/reveal"] = new RevealRecord(secrets.CorrectIndex ?? -1, counts, gained, correct,
+                    bets is null ? null : players.Keys.ToDictionary(id => id, id => bets.GetValueOrDefault(id)),
+                    correctOrder, correctNumber, question.Kind == "Number"
+                        ? answers.Where(answer => answer.Value.Number is not null)
+                            .ToDictionary(answer => answer.Key, answer => answer.Value.Number!.Value) : null),
+            };
+            if (lifeResult is not null)
+            {
+                revealUpdates[$"rooms/{code}/lives"] = lifeResult.Lives;
+                revealUpdates[$"rooms/{code}/suddenDeath"] = lifeResult.SuddenDeath;
+                revealUpdates[$"rooms/{code}/eliminationWinners"] = lifeResult.Winners;
+            }
+            await database.UpdateAsync("", revealUpdates, ct);
 
             return AdvanceStatus.Advanced;
         }
 
-        if (room.State == nameof(RoomState.Reveal) && room.CurrentQuestion is { } previous)
+        if (room.State == nameof(RoomState.WheelSpinning) && room.Wheel is { } spinning)
         {
-            var next = previous.Index + 1;
-            var nextQuestion = await database.GetAsync<Question>($"roomSecrets/{code}/questions/{next}", ct);
+            if (now < spinning.StopDeadlineAt) return AdvanceStatus.NotReady;
+            await StopWheelUpdatesAsync(code, spinning, now, ct);
+            return AdvanceStatus.Advanced;
+        }
 
-            if (nextQuestion is null)
+        if (room.State == nameof(RoomState.WheelStopping) && room.Wheel is { EndsAt: { } endsAt } stopping)
+        {
+            if (now < endsAt) return AdvanceStatus.NotReady;
+            var scores = await database.GetAsync<Dictionary<string, int>>($"rooms/{code}/scores", ct) ?? [];
+            var amount = WheelRules.Transfer(stopping, scores);
+            await database.UpdateAsync("", new Dictionary<string, object?>
             {
-                await database.UpdateAsync("", new Dictionary<string, object?>
+                [$"rooms/{code}/state"] = nameof(RoomState.WheelResult),
+                [$"rooms/{code}/scores"] = scores,
+                [$"rooms/{code}/wheel"] = stopping with { Amount = amount, ResultEndsAt = now + 5000 },
+            }, ct);
+            return AdvanceStatus.Advanced;
+        }
+
+        if (room.State == nameof(RoomState.WheelResult) &&
+            room.Wheel?.ResultEndsAt is { } resultEndsAt && now < resultEndsAt)
+        {
+            return AdvanceStatus.NotReady;
+        }
+
+        if ((room.State == nameof(RoomState.Reveal) || room.State == nameof(RoomState.WheelResult)) &&
+            room.CurrentQuestion is not null)
+        {
+            if (room.State == nameof(RoomState.Reveal) &&
+                room.Rounds?[room.RoundIndex].Type == nameof(GameMode.PointThief))
+            {
+                var players = await database.GetAsync<Dictionary<string, PlayerRecord>>($"rooms/{code}/players", ct) ?? [];
+                var answers = await database.GetAsync<Dictionary<string, AnswerRecord>>($"roomSecrets/{code}/answers", ct) ?? [];
+                var wheel = WheelRules.Create(players, answers, now);
+                if (wheel is not null)
                 {
-                    [$"rooms/{code}/state"] = nameof(RoomState.Finished),
-                    [$"rooms/{code}/currentQuestion"] = null,
-                    [$"rooms/{code}/reveal"] = null,
-                    [$"rooms/{code}/answered"] = null,
-                    [$"roomSecrets/{code}/answers"] = null,
-                }, ct);
-            }
-            else
-            {
-                await database.UpdateAsync("", QuestionUpdates(code, next, nextQuestion), ct);
+                    await database.UpdateAsync("", new Dictionary<string, object?>
+                    {
+                        [$"rooms/{code}/state"] = nameof(RoomState.WheelSpinning),
+                        [$"rooms/{code}/wheel"] = wheel,
+                    }, ct);
+                    return AdvanceStatus.Advanced;
+                }
             }
 
+            if (room.State == nameof(RoomState.Reveal) &&
+                room.Rounds?[room.RoundIndex].Type == nameof(GameMode.DoubleOrNothing))
+            {
+                var players = await database.GetAsync<Dictionary<string, PlayerRecord>>($"rooms/{code}/players", ct) ?? [];
+                var answers = await database.GetAsync<Dictionary<string, AnswerRecord>>($"roomSecrets/{code}/answers", ct) ?? [];
+                var reveal = await database.GetAsync<RevealRecord>($"rooms/{code}/reveal", ct)
+                    ?? throw new InvalidOperationException("Question reveal is missing.");
+                var offer = RiskRules.Offer(players.Keys, answers, reveal.Gained, now);
+                if (offer is not null)
+                {
+                    await database.UpdateAsync("", new Dictionary<string, object?>
+                    {
+                        [$"rooms/{code}/state"] = nameof(RoomState.BonusOffer),
+                        [$"rooms/{code}/bonus"] = offer,
+                    }, ct);
+                    return AdvanceStatus.Advanced;
+                }
+            }
+
+            await NextQuestionAsync(code, room, ct);
             return AdvanceStatus.Advanced;
         }
 
         return AdvanceStatus.InvalidState;
     }
 
-    public async Task<RestartStatus> RestartAsync(string code, string hostKey, CancellationToken ct)
-    {
-        code = code.Trim().ToUpperInvariant();
+    public Task<StopWheelStatus> StopWheelAsync(
+        string code, string playerId, string playerKey, long wheelStartedAt, CancellationToken ct) =>
+        InRoomAsync(code, normalized => StopWheelCoreAsync(normalized, playerId, playerKey, wheelStartedAt, ct), ct);
 
+    private async Task<StopWheelStatus> StopWheelCoreAsync(
+        string code, string playerId, string playerKey, long wheelStartedAt, CancellationToken ct)
+    {
+        var room = await database.GetAsync<RoomRecord>($"rooms/{code}", ct);
+        if (room is null) return StopWheelStatus.RoomNotFound;
+        if (room.State != nameof(RoomState.WheelSpinning) || room.Wheel is not { } wheel ||
+            wheel.StartedAt != wheelStartedAt)
+            return StopWheelStatus.NotSpinning;
+        if (playerId != wheel.WinnerId || !await HasPlayerKeyAsync(code, playerId, playerKey, ct))
+            return StopWheelStatus.Forbidden;
+
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (now >= wheel.StopDeadlineAt) return StopWheelStatus.TooLate;
+        await StopWheelUpdatesAsync(code, wheel, now, ct);
+        return StopWheelStatus.Stopped;
+    }
+
+    private Task StopWheelUpdatesAsync(string code, WheelRecord wheel, long now, CancellationToken ct) =>
+        database.UpdateAsync("", new Dictionary<string, object?>
+        {
+            [$"rooms/{code}/state"] = nameof(RoomState.WheelStopping),
+            [$"rooms/{code}/wheel"] = WheelRules.Stop(
+                wheel, now, RandomNumberGenerator.GetInt32(wheel.CandidateIds.Length)),
+        }, ct);
+
+    public Task<RestartStatus> RestartAsync(string code, string hostKey, CancellationToken ct) =>
+        InRoomAsync(code, normalized => RestartCoreAsync(normalized, hostKey, ct), ct);
+
+    private async Task<RestartStatus> RestartCoreAsync(string code, string hostKey, CancellationToken ct)
+    {
         var secrets = await database.GetAsync<RoomSecrets>($"roomSecrets/{code}", ct);
         if (secrets is null)
         {
@@ -216,10 +446,41 @@ public sealed class RoomService(
             [$"roomSecrets/{code}/correctIndex"] = null,
             [$"roomSecrets/{code}/questions"] = null,
             [$"rooms/{code}/questionCount"] = null,
+            [$"rooms/{code}/rounds"] = null,
+            [$"rooms/{code}/roundIndex"] = null,
+            [$"rooms/{code}/introEndsAt"] = null,
+            [$"rooms/{code}/wheel"] = null,
+            [$"rooms/{code}/bonus"] = null,
+            [$"rooms/{code}/betting"] = null,
+            [$"rooms/{code}/betPlaced"] = null,
+            [$"roomSecrets/{code}/bets"] = null,
+            [$"roomSecrets/{code}/bonusQuestions"] = null,
+            [$"roomSecrets/{code}/correctOrder"] = null,
+            [$"roomSecrets/{code}/correctNumber"] = null,
+            [$"rooms/{code}/lives"] = null,
+            [$"rooms/{code}/eliminationWinners"] = null,
+            [$"rooms/{code}/suddenDeath"] = null,
         }, ct);
 
         return RestartStatus.Restarted;
     }
+
+    private static Dictionary<string, object?> IntroUpdates(string code, RoundRecord round) => new()
+    {
+        [$"rooms/{code}/state"] = nameof(RoomState.RoundIntro),
+        [$"rooms/{code}/roundIndex"] = round.Index,
+        [$"rooms/{code}/introEndsAt"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + IntroSeconds * 1000L,
+        [$"rooms/{code}/currentQuestion"] = null,
+        [$"rooms/{code}/answered"] = null,
+        [$"rooms/{code}/reveal"] = null,
+        [$"roomSecrets/{code}/answers"] = null,
+        [$"roomSecrets/{code}/correctIndex"] = null,
+        [$"rooms/{code}/wheel"] = null,
+        [$"rooms/{code}/bonus"] = null,
+        [$"rooms/{code}/betting"] = null,
+        [$"rooms/{code}/betPlaced"] = null,
+        [$"roomSecrets/{code}/bets"] = null,
+    };
 
     private static Dictionary<string, object?> QuestionUpdates(string code, int index, Question question)
     {
@@ -228,24 +489,37 @@ public sealed class RoomService(
         return new Dictionary<string, object?>
         {
             [$"roomSecrets/{code}/correctIndex"] = question.CorrectIndex,
+            [$"roomSecrets/{code}/correctOrder"] = question.CorrectOrder,
+            [$"roomSecrets/{code}/correctNumber"] = question.CorrectNumber,
             [$"roomSecrets/{code}/answers"] = null,
             [$"rooms/{code}/currentQuestion"] = new QuestionRecord(
                 index,
                 question.Text,
                 question.Options,
                 now,
-                now + QuestionSeconds * 1000L),
+                now + QuestionSeconds * 1000L, question.Kind, question.MediaUrl),
             [$"rooms/{code}/state"] = nameof(RoomState.Playing),
+            [$"rooms/{code}/introEndsAt"] = null,
             [$"rooms/{code}/answered"] = null,
             [$"rooms/{code}/reveal"] = null,
+            [$"rooms/{code}/wheel"] = null,
+            [$"rooms/{code}/bonus"] = null,
+            [$"rooms/{code}/betting"] = null,
         };
     }
 
-    public async Task<AnswerStatus> AnswerAsync(
-        string code, string playerId, int optionIndex, CancellationToken ct)
+    public Task<AnswerStatus> AnswerAsync(
+        string code, AnswerRequest request, CancellationToken ct)
     {
-        code = code.Trim().ToUpperInvariant();
+        var receivedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        return InRoomAsync(code, normalized => AnswerCoreAsync(normalized, request, receivedAt, ct), ct);
+    }
 
+    private async Task<AnswerStatus> AnswerCoreAsync(
+        string code, AnswerRequest request, long receivedAt, CancellationToken ct)
+    {
+        var playerId = request.PlayerId;
+        var optionIndex = request.OptionIndex;
         var room = await database.GetAsync<RoomRecord>($"rooms/{code}", ct);
         if (room is null)
         {
@@ -253,15 +527,18 @@ public sealed class RoomService(
         }
 
         var question = room.CurrentQuestion;
-        if (room.State != nameof(RoomState.Playing) || question is null)
+        if (room.State is not (nameof(RoomState.Playing) or nameof(RoomState.BonusPlaying)) || question is null)
         {
             return AnswerStatus.NotPlaying;
         }
 
-        if (optionIndex < 0 || optionIndex >= question.Options.Length)
+        if (!FormatRules.ValidAnswer(question, request))
         {
             return AnswerStatus.InvalidOption;
         }
+        if ((request.QuestionStartedAt is { } version && version != question.StartedAt) ||
+            (question.Kind is "Sort" or "Number" && request.QuestionStartedAt is null))
+            return AnswerStatus.Stale;
 
         if (string.IsNullOrWhiteSpace(playerId) ||
             await database.GetAsync<PlayerRecord>($"rooms/{code}/players/{playerId}", ct) is null)
@@ -269,36 +546,51 @@ public sealed class RoomService(
             return AnswerStatus.PlayerNotFound;
         }
 
+        if (room.Lives is not null && room.Lives.GetValueOrDefault(playerId) == 0) return AnswerStatus.Eliminated;
+        if ((room.State == nameof(RoomState.BonusPlaying) || question.Kind != "Choice" || room.Lives is not null ||
+             room.Rounds?[room.RoundIndex].Type == nameof(GameMode.Final)) &&
+            (!await HasPlayerKeyAsync(code, playerId, request.PlayerKey, ct) ||
+             (room.State == nameof(RoomState.BonusPlaying) && room.Bonus?.WinnerId != playerId)))
+            return AnswerStatus.Forbidden;
+
         var answerPath = $"roomSecrets/{code}/answers/{playerId}";
         if (await database.GetAsync<AnswerRecord>(answerPath, ct) is not null)
         {
             return AnswerStatus.AlreadyAnswered;
         }
 
-        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        if (now > question.EndsAt)
+        var now = receivedAt;
+        if (now < question.StartedAt || now >= question.EndsAt)
         {
             return AnswerStatus.TooLate;
         }
 
         var correctIndex = await database.GetAsync<int?>($"roomSecrets/{code}/correctIndex", ct);
         var isCorrect = correctIndex == optionIndex;
+        if (question.Kind == "Sort")
+        {
+            var order = await database.GetAsync<int[]>($"roomSecrets/{code}/correctOrder", ct)
+                ?? throw new InvalidOperationException("Sort answer is missing.");
+            isCorrect = request.Order!.SequenceEqual(order);
+        }
+        if (question.Kind == "Number") isCorrect = false;
         var remaining = (double)(question.EndsAt - now) / (question.EndsAt - question.StartedAt);
         var points = isCorrect ? 500 + (int)Math.Round(500 * remaining) : 0;
 
         await database.UpdateAsync("", new Dictionary<string, object?>
         {
-            [answerPath] = new AnswerRecord(optionIndex, now, isCorrect, points),
+            [answerPath] = new AnswerRecord(optionIndex, now, isCorrect, points, request.Order, request.Number),
             [$"rooms/{code}/answered/{playerId}"] = true,
         }, ct);
 
         return AnswerStatus.Accepted;
     }
 
-    public async Task<JoinResult> JoinAsync(string code, string name, CancellationToken ct)
-    {
-        code = code.Trim().ToUpperInvariant();
+    public Task<JoinResult> JoinAsync(string code, string name, CancellationToken ct) =>
+        InRoomAsync(code, normalized => JoinCoreAsync(normalized, name, ct), ct);
 
+    private async Task<JoinResult> JoinCoreAsync(string code, string name, CancellationToken ct)
+    {
         var room = await database.GetAsync<RoomRecord>($"rooms/{code}", ct);
         if (room is null)
         {
@@ -321,18 +613,32 @@ public sealed class RoomService(
             name.Trim(),
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 
-        await database.SetAsync($"rooms/{code}/players/{player.Id}", player, ct);
-        return JoinResult.Joined(code, player.Id);
+        var playerKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        await database.UpdateAsync("", new Dictionary<string, object?>
+        {
+            [$"rooms/{code}/players/{player.Id}"] = player,
+            [$"roomSecrets/{code}/playerKeys/{player.Id}"] = playerKey,
+        }, ct);
+        return JoinResult.Joined(code, player.Id, playerKey);
     }
 }
 
-public sealed record JoinResult(JoinStatus Status, string? Code = null, string? PlayerId = null)
+public sealed record JoinResult(JoinStatus Status, string? Code = null, string? PlayerId = null, string? PlayerKey = null)
 {
     public static JoinResult RoomNotFound { get; } = new(JoinStatus.RoomNotFound);
     public static JoinResult AlreadyStarted { get; } = new(JoinStatus.AlreadyStarted);
     public static JoinResult RoomFull { get; } = new(JoinStatus.RoomFull);
 
-    public static JoinResult Joined(string code, string playerId) => new(JoinStatus.Joined, code, playerId);
+    public static JoinResult Joined(string code, string playerId, string playerKey) => new(JoinStatus.Joined, code, playerId, playerKey);
+}
+
+public enum StopWheelStatus
+{
+    Stopped,
+    RoomNotFound,
+    Forbidden,
+    NotSpinning,
+    TooLate,
 }
 
 public enum RestartStatus
@@ -345,6 +651,7 @@ public enum RestartStatus
 
 public enum AdvanceStatus
 {
+    Stale,
     Advanced,
     RoomNotFound,
     Forbidden,
@@ -354,6 +661,9 @@ public enum AdvanceStatus
 
 public enum AnswerStatus
 {
+    Stale,
+    Eliminated,
+    Forbidden,
     Accepted,
     RoomNotFound,
     PlayerNotFound,
@@ -365,6 +675,9 @@ public enum AnswerStatus
 
 public enum StartStatus
 {
+    NoOpponents,
+    NoBonusQuestions,
+    InvalidMode,
     Started,
     RoomNotFound,
     Forbidden,

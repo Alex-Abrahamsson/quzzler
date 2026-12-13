@@ -1,0 +1,52 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 0;
+
+  p {
+    margin: 0;
+  }
+
+  input, button {
+    padding: 1rem;
+    border: 1px solid var(--color-border);
+    border-radius: 1rem;
+    font: inherit;
+    font-size: 1.25rem;
+    background: var(--color-surface);
+    color: var(--color-foreground);
+  }
+
+  button {
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+  }
+}
+
+.options {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.5rem;
+
+  button {
+    padding: 0.75rem;
+    color: #fff;
+    font-size: 2rem;
+    border: 0;
+  }
+
+  [data-option="1"] { background: var(--color-answer-1); }
+  [data-option="2"] { background: var(--color-answer-2); }
+  [data-option="3"] { background: var(--color-answer-3); }
+  [data-option="4"] { background: var(--color-answer-4); }
+}
+
+.error {
+  color: var(--color-error);
+}

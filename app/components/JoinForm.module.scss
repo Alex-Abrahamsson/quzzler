@@ -69,6 +69,24 @@
   color: var(--color-muted);
 }
 
+.stopButton {
+  width: min(100%, 30rem);
+  min-height: 35dvh;
+  border: 0;
+  border-radius: 1.5rem;
+  background: var(--color-answer-1);
+  color: #fff;
+  font: inherit;
+  font-size: clamp(3rem, 15vw, 6rem);
+  font-weight: 800;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+}
+
 .error {
   margin: 0;
   color: var(--color-error);

@@ -1,0 +1,19 @@
+.image {
+  max-width: min(80vw, 36rem);
+  max-height: 28vh;
+  object-fit: contain;
+  width: auto;
+  height: auto;
+}
+
+.number {
+  margin: 0;
+  font-size: clamp(2rem, 5vw, 4rem);
+  color: var(--color-success);
+}
+
+.order {
+  margin: 0;
+  text-align: left;
+  font-size: clamp(1.5rem, 3vw, 2.5rem);
+}
