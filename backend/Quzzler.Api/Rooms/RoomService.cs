@@ -57,11 +57,18 @@ public sealed partial class RoomService(
         throw new InvalidOperationException("Could not allocate a unique room code.");
     }
 
-    public Task<StartStatus> StartAsync(string code, string hostKey, string mode, CancellationToken ct) =>
-        InRoomAsync(code, normalized => StartCoreAsync(normalized, hostKey, mode, ct), ct);
+    public Task<StartStatus> StartAsync(
+        string code, string hostKey, string mode, string gameType, CancellationToken ct) =>
+        InRoomAsync(code, normalized => StartCoreAsync(normalized, hostKey, mode, gameType, ct), ct);
 
-    private async Task<StartStatus> StartCoreAsync(string code, string hostKey, string mode, CancellationToken ct)
+    private async Task<StartStatus> StartCoreAsync(
+        string code, string hostKey, string mode, string gameType, CancellationToken ct)
     {
+        if (gameType is not ("Quiz" or "Jeopardy"))
+        {
+            return StartStatus.InvalidGameType;
+        }
+
         if (!Enum.TryParse<GameMode>(mode, out var gameMode) || gameMode.ToString() != mode ||
             !Enum.IsDefined(gameMode))
         {
@@ -97,6 +104,40 @@ public sealed partial class RoomService(
         {
             return StartStatus.NoPlayers;
         }
+        if (gameType == "Jeopardy")
+        {
+            var jeopardy = await questionBank.PickJeopardyBoardAsync(ct);
+            if (jeopardy is null) return StartStatus.NoJeopardyQuestions;
+
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var chooser = players.Keys.ElementAt(RandomNumberGenerator.GetInt32(players.Count));
+            var board = new JeopardyRecord(
+                jeopardy.Categories, new bool[JeopardyRules.CellCount], chooser, now);
+            var jeopardyUpdates = new Dictionary<string, object?>
+            {
+                [$"rooms/{code}/state"] = nameof(RoomState.JeopardyBoard),
+                [$"rooms/{code}/gameType"] = gameType,
+                [$"rooms/{code}/jeopardy"] = board,
+                [$"rooms/{code}/questionCount"] = JeopardyRules.CellCount,
+                [$"rooms/{code}/scores"] = players.Keys.ToDictionary(id => id, _ => 0),
+                [$"rooms/{code}/currentQuestion"] = null,
+                [$"rooms/{code}/rounds"] = null,
+                [$"rooms/{code}/roundIndex"] = null,
+                [$"rooms/{code}/answered"] = null,
+                [$"rooms/{code}/reveal"] = null,
+                [$"roomSecrets/{code}/questions"] = null,
+                [$"roomSecrets/{code}/answers"] = null,
+                [$"roomSecrets/{code}/correctIndex"] = null,
+                [$"roomSecrets/{code}/correctAnswer"] = null,
+                [$"roomSecrets/{code}/acceptedAnswers"] = null,
+                [$"roomSecrets/{code}/jeopardyQuestions"] = jeopardy.Questions
+                    .Select((question, index) => (question, index))
+                    .ToDictionary(item => item.index.ToString(), item => item.question),
+            };
+            await database.UpdateAsync("", jeopardyUpdates, ct);
+            return StartStatus.Started;
+        }
+
         if (mode == "Elimination" && players.Count < 2) return StartStatus.NoOpponents;
 
         var questionCount = mode == "Final" ? 1 : configuration.GetValue("Rooms:QuestionsPerGame", 10);
@@ -116,6 +157,11 @@ public sealed partial class RoomService(
         var bonusQuestions = bonusIndexes.Select((index, offset) => (index, question: pool[questions.Length + offset]))
             .ToDictionary(item => item.index.ToString(), item => item.question);
         var updates = IntroUpdates(code, rounds[0]);
+        updates[$"rooms/{code}/gameType"] = gameType;
+        updates[$"rooms/{code}/jeopardy"] = null;
+        updates[$"roomSecrets/{code}/jeopardyQuestions"] = null;
+        updates[$"roomSecrets/{code}/correctAnswer"] = null;
+        updates[$"roomSecrets/{code}/acceptedAnswers"] = null;
         updates[$"roomSecrets/{code}/questions"] = questions;
         updates[$"roomSecrets/{code}/bonusQuestions"] = bonusQuestions.Count == 0 ? null : bonusQuestions;
         updates[$"rooms/{code}/questionCount"] = questions.Length;
@@ -163,6 +209,12 @@ public sealed partial class RoomService(
         }
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (room.GameType == "Jeopardy" &&
+            room.State is nameof(RoomState.JeopardyReading) or nameof(RoomState.JeopardyBuzz) or
+                nameof(RoomState.JeopardyAnswer) or nameof(RoomState.JeopardyReveal))
+        {
+            return await AdvanceJeopardyAsync(code, room, now, ct);
+        }
 
         if (room.State == nameof(RoomState.RoundIntro))
         {
@@ -407,6 +459,27 @@ public sealed partial class RoomService(
     public Task<RestartStatus> RestartAsync(string code, string hostKey, CancellationToken ct) =>
         InRoomAsync(code, normalized => RestartCoreAsync(normalized, hostKey, ct), ct);
 
+    public Task<EndStatus> EndAsync(string code, string hostKey, CancellationToken ct) =>
+        InRoomAsync(code, normalized => EndCoreAsync(normalized, hostKey, ct), ct);
+
+    private async Task<EndStatus> EndCoreAsync(string code, string hostKey, CancellationToken ct)
+    {
+        var secrets = await database.GetAsync<RoomSecrets>($"roomSecrets/{code}", ct);
+        if (secrets is null) return EndStatus.RoomNotFound;
+
+        if (!CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(secrets.HostKey),
+                Encoding.UTF8.GetBytes(hostKey ?? "")))
+            return EndStatus.Forbidden;
+
+        var state = await database.GetAsync<string>($"rooms/{code}/state", ct);
+        if (state is null) return EndStatus.RoomNotFound;
+        if (state == nameof(RoomState.Waiting)) return EndStatus.NotInProgress;
+
+        await database.UpdateAsync("", LobbyResetUpdates(code), ct);
+        return EndStatus.Ended;
+    }
+
     private async Task<RestartStatus> RestartCoreAsync(string code, string hostKey, CancellationToken ct)
     {
         var secrets = await database.GetAsync<RoomSecrets>($"roomSecrets/{code}", ct);
@@ -433,8 +506,12 @@ public sealed partial class RoomService(
             return RestartStatus.NotFinished;
         }
 
-        // Same room and players, back to the lobby with a clean scoreboard.
-        await database.UpdateAsync("", new Dictionary<string, object?>
+        await database.UpdateAsync("", LobbyResetUpdates(code), ct);
+
+        return RestartStatus.Restarted;
+    }
+
+    private static Dictionary<string, object?> LobbyResetUpdates(string code) => new()
         {
             [$"rooms/{code}/state"] = nameof(RoomState.Waiting),
             [$"rooms/{code}/scores"] = null,
@@ -444,6 +521,8 @@ public sealed partial class RoomService(
             [$"rooms/{code}/createdAt"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             [$"roomSecrets/{code}/answers"] = null,
             [$"roomSecrets/{code}/correctIndex"] = null,
+            [$"roomSecrets/{code}/correctAnswer"] = null,
+            [$"roomSecrets/{code}/acceptedAnswers"] = null,
             [$"roomSecrets/{code}/questions"] = null,
             [$"rooms/{code}/questionCount"] = null,
             [$"rooms/{code}/rounds"] = null,
@@ -460,10 +539,10 @@ public sealed partial class RoomService(
             [$"rooms/{code}/lives"] = null,
             [$"rooms/{code}/eliminationWinners"] = null,
             [$"rooms/{code}/suddenDeath"] = null,
-        }, ct);
-
-        return RestartStatus.Restarted;
-    }
+            [$"rooms/{code}/gameType"] = null,
+            [$"rooms/{code}/jeopardy"] = null,
+            [$"roomSecrets/{code}/jeopardyQuestions"] = null,
+        };
 
     private static Dictionary<string, object?> IntroUpdates(string code, RoundRecord round) => new()
     {
@@ -475,6 +554,8 @@ public sealed partial class RoomService(
         [$"rooms/{code}/reveal"] = null,
         [$"roomSecrets/{code}/answers"] = null,
         [$"roomSecrets/{code}/correctIndex"] = null,
+        [$"roomSecrets/{code}/correctAnswer"] = null,
+        [$"roomSecrets/{code}/acceptedAnswers"] = null,
         [$"rooms/{code}/wheel"] = null,
         [$"rooms/{code}/bonus"] = null,
         [$"rooms/{code}/betting"] = null,
@@ -492,6 +573,8 @@ public sealed partial class RoomService(
             [$"roomSecrets/{code}/correctOrder"] = question.CorrectOrder,
             [$"roomSecrets/{code}/correctNumber"] = question.CorrectNumber,
             [$"roomSecrets/{code}/answers"] = null,
+            [$"roomSecrets/{code}/correctAnswer"] = null,
+            [$"roomSecrets/{code}/acceptedAnswers"] = null,
             [$"rooms/{code}/currentQuestion"] = new QuestionRecord(
                 index,
                 question.Text,
@@ -527,7 +610,8 @@ public sealed partial class RoomService(
         }
 
         var question = room.CurrentQuestion;
-        if (room.State is not (nameof(RoomState.Playing) or nameof(RoomState.BonusPlaying)) || question is null)
+        var jeopardyAnswer = room.State == nameof(RoomState.JeopardyAnswer);
+        if (room.State is not (nameof(RoomState.Playing) or nameof(RoomState.BonusPlaying) or nameof(RoomState.JeopardyAnswer)) || question is null)
         {
             return AnswerStatus.NotPlaying;
         }
@@ -537,6 +621,7 @@ public sealed partial class RoomService(
             return AnswerStatus.InvalidOption;
         }
         if ((request.QuestionStartedAt is { } version && version != question.StartedAt) ||
+            (jeopardyAnswer && request.QuestionStartedAt is null) ||
             (question.Kind is "Sort" or "Number" && request.QuestionStartedAt is null))
             return AnswerStatus.Stale;
 
@@ -563,6 +648,15 @@ public sealed partial class RoomService(
         if (now < question.StartedAt || now >= question.EndsAt)
         {
             return AnswerStatus.TooLate;
+        }
+
+        if (jeopardyAnswer)
+        {
+            if (room.Jeopardy?.AnswererId != playerId ||
+                !await HasPlayerKeyAsync(code, playerId, request.PlayerKey, ct))
+                return AnswerStatus.Forbidden;
+
+            return await AnswerJeopardyAsync(code, room, question, playerId, request, now, ct);
         }
 
         var correctIndex = await database.GetAsync<int?>($"roomSecrets/{code}/correctIndex", ct);
@@ -649,6 +743,14 @@ public enum RestartStatus
     NotFinished,
 }
 
+public enum EndStatus
+{
+    Ended,
+    RoomNotFound,
+    Forbidden,
+    NotInProgress,
+}
+
 public enum AdvanceStatus
 {
     Stale,
@@ -675,6 +777,8 @@ public enum AnswerStatus
 
 public enum StartStatus
 {
+    NoJeopardyQuestions,
+    InvalidGameType,
     NoOpponents,
     NoBonusQuestions,
     InvalidMode,

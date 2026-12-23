@@ -206,6 +206,13 @@ för att konfigurera fel plan eller tomma URL:er.
 Identitets-ID:n stöds också både direkt och under `properties`. Federerade
 credentials läses som en hel JSON-lista: en tom lista skapar `github-master`,
 medan befintlig federering måste ha rätt repository, branch, issuer och audience.
+GitHubs OIDC-subject innehåller nu immutabla ägar- och repository-ID:n:
+`repo:OWNER@OWNER_ID/REPO@REPO_ID:ref:refs/heads/master`. Scriptet hämtar ID:n
+från GitHub och migrerar sin gamla namnbaserade `github-master`-koppling
+för samma repo och branch. Andra subjects eller fel issuer/audience skrivs inte över.
+Vid `AADSTS700213` med detta ID-baserade subject, kör setup-scriptet igen
+och använd sedan **Re-run failed jobs** i GitHub Actions. Detta är inte ett
+fel som löses med interaktiv `az login` på GitHubs runner.
 
 ```bash
 az webapp log tail --resource-group quzzler-prod --name ditt-unika-quzzler-api

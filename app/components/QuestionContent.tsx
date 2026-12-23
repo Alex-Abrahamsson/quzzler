@@ -28,6 +28,12 @@ function QuestionAudio({ src, autoplay }: { src: string; autoplay: boolean }) {
 
 export default function QuestionContent({ question, reveal }: { question: Question; reveal?: Reveal }) {
   const [imageError, setImageError] = useState(false);
+  if (question.kind === "Text") {
+    return reveal?.correctAnswer
+      ? <p className={styles.textAnswer}>Rätt svar: {reveal.correctAnswer}</p>
+      : null;
+  }
+
   return (
     <>
       {question.kind === "Image" && question.mediaUrl && (

@@ -96,10 +96,21 @@ JS
 
 az account set --subscription "$AZURE_SUBSCRIPTION_ID"
 gh auth status >/dev/null
-[[ "$(gh api "repos/$REPOSITORY" --jq '.permissions.admin')" == true ]] || {
-  echo "GitHub repository admin access is required to configure Actions secrets and variables." >&2
-  exit 1
+REPOSITORY_JSON="$(gh api "repos/$REPOSITORY")"
+SUBJECT="$(node - "$REPOSITORY_JSON" <<'JS'
+const repository = JSON.parse(process.argv[2]);
+if (repository.permissions?.admin !== true) {
+  throw new Error("GitHub repository admin access is required to configure Actions secrets and variables.");
 }
+if (!Number.isSafeInteger(repository.owner?.id) || repository.owner.id <= 0 ||
+    !Number.isSafeInteger(repository.id) || repository.id <= 0 ||
+    typeof repository.owner?.login !== "string" || !repository.owner.login ||
+    typeof repository.name !== "string" || !repository.name) {
+  throw new Error("GitHub did not return the repository name and immutable owner/repository IDs.");
+}
+console.log(`repo:${repository.owner.login}@${repository.owner.id}/${repository.name}@${repository.id}:ref:refs/heads/master`);
+JS
+)"
 TENANT_ID="$(az account show --query tenantId --output tsv)"
 RUNTIMES_JSON="$(az webapp list-runtimes --os linux --output json)"
 NODE_RUNTIME="$(node - "$RUNTIMES_JSON" <<'JS'
@@ -229,11 +240,11 @@ if [[ -z "$CLIENT_ID" || -z "$PRINCIPAL_ID" || "$CLIENT_ID" == null || "$PRINCIP
   echo "Azure did not return the managed identity's client and principal IDs. Cannot configure GitHub authentication." >&2
   exit 1
 fi
-SUBJECT="repo:$REPOSITORY:ref:refs/heads/master"
+LEGACY_SUBJECT="repo:$REPOSITORY:ref:refs/heads/master"
 FEDERATED="$(az identity federated-credential list --identity-name "$IDENTITY" --resource-group "$RESOURCE_GROUP" \
   --output json)"
-FEDERATED_STATUS="$(node - "$FEDERATED" "$SUBJECT" <<'JS'
-const [json, subject] = process.argv.slice(2);
+FEDERATED_STATUS="$(node - "$FEDERATED" "$SUBJECT" "$LEGACY_SUBJECT" <<'JS'
+const [json, subject, legacySubject] = process.argv.slice(2);
 if (!json.trim()) throw new Error("Azure did not return a JSON list of federated credentials.");
 const credentials = JSON.parse(json);
 if (!Array.isArray(credentials)) throw new Error("Azure returned an unexpected federated credential list format.");
@@ -242,11 +253,17 @@ if (!existing) {
   console.log("missing");
 } else {
   const credential = existing.properties ?? existing;
-  if (credential.subject !== subject || credential.issuer !== "https://token.actions.githubusercontent.com" ||
+  if (credential.issuer !== "https://token.actions.githubusercontent.com" ||
       !credential.audiences?.includes("api://AzureADTokenExchange")) {
     throw new Error("The existing identity has different trust settings. Choose a different AZURE_IDENTITY_NAME.");
   }
-  console.log("existing");
+  if (credential.subject === subject) {
+    console.log("existing");
+  } else if (credential.subject === legacySubject) {
+    console.log("migrate");
+  } else {
+    throw new Error("The existing identity trusts a different subject. Choose a different AZURE_IDENTITY_NAME.");
+  }
 }
 JS
 )"
@@ -254,6 +271,10 @@ if [[ "$FEDERATED_STATUS" == missing ]]; then
   az identity federated-credential create --name github-master --identity-name "$IDENTITY" \
     --resource-group "$RESOURCE_GROUP" --issuer https://token.actions.githubusercontent.com \
     --subject "$SUBJECT" --audiences api://AzureADTokenExchange --output none
+elif [[ "$FEDERATED_STATUS" == migrate ]]; then
+  echo "Updating github-master to the immutable owner/repository subject."
+  az identity federated-credential update --name github-master --identity-name "$IDENTITY" \
+    --resource-group "$RESOURCE_GROUP" --subject "$SUBJECT" --output none
 fi
 for app in "$AZURE_WEB_APP_NAME" "$AZURE_API_APP_NAME"; do
   SCOPE="/subscriptions/$AZURE_SUBSCRIPTION_ID/resourceGroups/$RESOURCE_GROUP/providers/Microsoft.Web/sites/$app"

@@ -7,13 +7,27 @@ import type { Round } from "./rounds";
 
 export type Player = { id: string; name: string; joinedAt: number };
 
+export type JeopardyBoard = {
+  categories: string[];
+  usedCells: boolean[];
+  chooserId: string;
+  boardStartedAt: number;
+  selectedCell?: number;
+  answererId?: string;
+  buzzedIds: string[];
+  phaseEndsAt?: number;
+  lastAnswererId?: string;
+  lastAnswerCorrect?: boolean;
+  lastAnswerTimedOut?: boolean;
+};
+
 export type Question = {
   index: number;
   text: string;
   options: string[];
   startedAt: number;
   endsAt: number;
-  kind?: "Choice" | "Sort" | "Number" | "Image" | "Audio";
+  kind?: "Choice" | "Sort" | "Number" | "Image" | "Audio" | "Text";
   mediaUrl?: string;
 };
 
@@ -26,6 +40,7 @@ export type Reveal = {
   correctOrder?: number[];
   correctNumber?: number;
   numbers?: Record<string, number>;
+  correctAnswer?: string;
 };
 
 export type Wheel = {
@@ -44,7 +59,8 @@ export type Wheel = {
 
 export type Room = {
   code: string;
-  state: "Waiting" | "RoundIntro" | "Betting" | "Playing" | "Reveal" | "WheelSpinning" | "WheelStopping" | "WheelResult" | "BonusOffer" | "BonusPlaying" | "BonusReveal" | "Finished";
+  state: "Waiting" | "RoundIntro" | "Betting" | "Playing" | "Reveal" | "WheelSpinning" | "WheelStopping" | "WheelResult" | "BonusOffer" | "BonusPlaying" | "BonusReveal" | "Finished" | "JeopardyBoard" | "JeopardyReading" | "JeopardyBuzz" | "JeopardyAnswer" | "JeopardyReveal";
+  gameType: "Quiz" | "Jeopardy" | null;
   players: Player[];
   answered: Record<string, boolean>;
   scores: Record<string, number>;
@@ -61,6 +77,7 @@ export type Room = {
   lives: Record<string, number> | null;
   eliminationWinners: string[] | null;
   suddenDeath: boolean;
+  jeopardy: JeopardyBoard | null;
 };
 
 export type Betting = { questionIndex: number; category: string; startedAt: number; endsAt: number };
@@ -76,6 +93,7 @@ export type Bonus = {
 type RoomSnapshot = {
   code: string;
   state: Room["state"];
+  gameType?: Room["gameType"];
   players?: Record<string, Player>;
   answered?: Record<string, boolean>;
   scores?: Record<string, number>;
@@ -91,6 +109,7 @@ type RoomSnapshot = {
   lives?: Record<string, number>;
   eliminationWinners?: string[];
   suddenDeath?: boolean;
+  jeopardy?: Omit<JeopardyBoard, "buzzedIds"> & { buzzedIds?: string[] };
   currentQuestion?: Omit<Question, "options"> & { options?: string[] };
 };
 
@@ -105,6 +124,7 @@ export function useRoom(code: string): Room | null | undefined {
         value && {
           code: value.code,
           state: value.state,
+          gameType: value.gameType ?? null,
           currentQuestion: value.currentQuestion
             ? { ...value.currentQuestion, options: value.currentQuestion.options ?? [] } : null,
           answered: value.answered ?? {},
@@ -121,6 +141,7 @@ export function useRoom(code: string): Room | null | undefined {
           lives: value.lives ?? null,
           eliminationWinners: value.eliminationWinners ?? null,
           suddenDeath: value.suddenDeath ?? false,
+          jeopardy: value.jeopardy ? { ...value.jeopardy, buzzedIds: value.jeopardy.buzzedIds ?? [] } : null,
           players: Object.values(value.players ?? {}).sort(
             (a, b) => a.joinedAt - b.joinedAt,
           ),

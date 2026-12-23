@@ -54,6 +54,14 @@ export async function sendAnswer(
   });
 }
 
+export async function sendJeopardyTextAnswer(
+  code: string, playerId: string, answerText: string, playerKey: string, questionStartedAt: number,
+) {
+  await post<unknown>(`/api/rooms/${encodeURIComponent(code)}/answer`, {
+    playerId, answerText, playerKey, questionStartedAt,
+  });
+}
+
 export async function sendFormatAnswer(
   code: string, playerId: string, playerKey: string, questionStartedAt: number,
   answer: { order: number[]; number?: never } | { number: number; order?: never },
@@ -89,6 +97,12 @@ export async function restartRoom(code: string, hostKey: string) {
   });
 }
 
+export async function endRoom(code: string, hostKey: string) {
+  await post<unknown>(`/api/rooms/${encodeURIComponent(code)}/end`, {
+    hostKey,
+  });
+}
+
 export async function advanceRoom(
   code: string, hostKey: string, expectedState: string, expectedVersion: number | null,
 ) {
@@ -99,10 +113,29 @@ export async function advanceRoom(
   });
 }
 
-export async function startRoom(code: string, hostKey: string, mode: GameMode = "Standard") {
+export async function startRoom(
+  code: string, hostKey: string, mode: GameMode = "Standard", gameType: "Quiz" | "Jeopardy" = "Quiz",
+) {
   await post<unknown>(`/api/rooms/${encodeURIComponent(code)}/start`, {
     hostKey,
     mode,
+    gameType,
+  });
+}
+
+export async function selectJeopardyCell(
+  code: string, playerId: string, playerKey: string, cellIndex: number, boardStartedAt: number,
+) {
+  await post<unknown>(`/api/rooms/${encodeURIComponent(code)}/jeopardy/select`, {
+    playerId, playerKey, cellIndex, boardStartedAt,
+  });
+}
+
+export async function buzzJeopardy(
+  code: string, playerId: string, playerKey: string, questionStartedAt: number,
+) {
+  await post<unknown>(`/api/rooms/${encodeURIComponent(code)}/jeopardy/buzz`, {
+    playerId, playerKey, questionStartedAt,
   });
 }
 

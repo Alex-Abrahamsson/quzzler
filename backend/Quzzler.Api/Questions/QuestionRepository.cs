@@ -2,16 +2,19 @@ using System.Text.Json;
 using Google.Cloud.Firestore;
 using Microsoft.Extensions.Options;
 using Quzzler.Api.Firebase;
+using Quzzler.Api.Rooms;
 
 namespace Quzzler.Api.Questions;
 
 public sealed record Question(
     string Text, string[]? Options, int CorrectIndex, string Category = "Allmänt",
-    string Kind = "Choice", int[]? CorrectOrder = null, double? CorrectNumber = null, string? MediaUrl = null);
+    string Kind = "Choice", int[]? CorrectOrder = null, double? CorrectNumber = null, string? MediaUrl = null,
+    string? CorrectAnswer = null, string[]? AcceptedAnswers = null);
 
 public sealed class QuestionRepository
 {
     private const string Collection = "questions";
+    private const string JeopardyCollection = "jeopardyQuestions";
     private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(5);
 
     private readonly Lazy<FirestoreDb> _db;
@@ -19,7 +22,9 @@ public sealed class QuestionRepository
     private readonly ILogger<QuestionRepository> _logger;
     private readonly SemaphoreSlim _lock = new(1, 1);
     private IReadOnlyList<Question> _cache = [];
+    private IReadOnlyList<Question> _jeopardyCache = [];
     private DateTimeOffset _cachedAt = DateTimeOffset.MinValue;
+    private DateTimeOffset _jeopardyCachedAt = DateTimeOffset.MinValue;
 
     public QuestionRepository(
         IOptions<FirebaseOptions> options,
@@ -43,6 +48,9 @@ public sealed class QuestionRepository
             .OrderBy(_ => Random.Shared.Next()).Take(count).ToList();
     }
 
+    public async Task<JeopardySetup?> PickJeopardyBoardAsync(CancellationToken ct) =>
+        JeopardyRules.Build(await GetJeopardyQuestionsAsync(ct));
+
     private async Task<IReadOnlyList<Question>> GetAllAsync(CancellationToken ct)
     {
         if (DateTimeOffset.UtcNow - _cachedAt < CacheDuration)
@@ -56,13 +64,7 @@ public sealed class QuestionRepository
             if (DateTimeOffset.UtcNow - _cachedAt >= CacheDuration)
             {
                 var snapshot = await _db.Value.Collection(Collection).GetSnapshotAsync(ct);
-                _cache = snapshot.Documents
-                    .Select(d => d.ConvertTo<QuestionDocument>())
-                    .Where(q => q.IsValid)
-                    .Select(q => new Question(q.Text, [.. q.Options], q.CorrectIndex,
-                        string.IsNullOrWhiteSpace(q.Category) ? "Allmänt" : q.Category.Trim(),
-                        q.Kind, q.CorrectOrder?.ToArray(), q.CorrectNumber, q.MediaUrl))
-                    .ToList();
+                _cache = ConvertQuestions(snapshot);
                 _cachedAt = DateTimeOffset.UtcNow;
             }
 
@@ -74,7 +76,43 @@ public sealed class QuestionRepository
         }
     }
 
-    // Fills an empty question bank with the starter questions in Data/questions.seed.json.
+    private async Task<IReadOnlyList<Question>> GetJeopardyQuestionsAsync(CancellationToken ct)
+    {
+        if (DateTimeOffset.UtcNow - _jeopardyCachedAt < CacheDuration)
+        {
+            return _jeopardyCache;
+        }
+
+        await _lock.WaitAsync(ct);
+        try
+        {
+            if (DateTimeOffset.UtcNow - _jeopardyCachedAt >= CacheDuration)
+            {
+                var snapshot = await _db.Value.Collection(JeopardyCollection).GetSnapshotAsync(ct);
+                _jeopardyCache = ConvertQuestions(snapshot);
+                _jeopardyCachedAt = DateTimeOffset.UtcNow;
+            }
+
+            return _jeopardyCache;
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    private static IReadOnlyList<Question> ConvertQuestions(QuerySnapshot snapshot) =>
+        snapshot.Documents
+            .Select(d => d.ConvertTo<QuestionDocument>())
+            .Where(q => q.IsValid)
+            .Select(q => new Question(q.Text, [.. q.Options], q.CorrectIndex,
+                string.IsNullOrWhiteSpace(q.Category) ? "Allmänt" : q.Category.Trim(),
+                q.Kind, q.CorrectOrder?.ToArray(), q.CorrectNumber, q.MediaUrl,
+                q.Kind == "Text" ? q.Answer : null,
+                q.Kind == "Text" ? [.. q.AcceptedAnswers] : null))
+            .ToList();
+
+    // Seeds the general question bank, format examples, and Jeopardy collection when empty.
     public async Task SeedIfEmptyAsync(CancellationToken ct)
     {
         var collection = _db.Value.Collection(Collection);
@@ -108,7 +146,34 @@ public sealed class QuestionRepository
             added++;
         }
         if (added > 0) await formatBatch.CommitAsync(ct);
+
+        var jeopardyCollection = _db.Value.Collection(JeopardyCollection);
+        var existingJeopardy = await jeopardyCollection.Limit(1).GetSnapshotAsync(ct);
+        if (existingJeopardy.Count == 0)
+        {
+            var jeopardyPath = Path.Combine(_environment.ContentRootPath, "Data", "jeopardyQuestions.seed.json");
+            await using var jeopardyFile = File.OpenRead(jeopardyPath);
+            var jeopardyQuestions = await JsonSerializer.DeserializeAsync<List<QuestionDocument>>(
+                jeopardyFile, JsonSerializerOptions.Web, ct) ?? [];
+            var validJeopardyQuestions = jeopardyQuestions.Where(q => q.IsValid).ToArray();
+            var setup = JeopardyRules.Build(validJeopardyQuestions.Select(q => new Question(
+                q.Text, [.. q.Options], q.CorrectIndex,
+                string.IsNullOrWhiteSpace(q.Category) ? "Allmänt" : q.Category.Trim(),
+                q.Kind, q.CorrectOrder?.ToArray(), q.CorrectNumber, q.MediaUrl,
+                q.Answer, [.. q.AcceptedAnswers])).ToArray());
+            if (setup is null)
+                throw new InvalidOperationException("Jeopardy seed must contain six categories with five valid questions each.");
+
+            var jeopardyBatch = _db.Value.StartBatch();
+            foreach (var question in validJeopardyQuestions)
+                jeopardyBatch.Create(jeopardyCollection.Document(), question);
+            await jeopardyBatch.CommitAsync(ct);
+            _logger.LogInformation("Seeded {Count} questions into Firestore collection {Collection}",
+                validJeopardyQuestions.Length, JeopardyCollection);
+        }
+
         _cachedAt = DateTimeOffset.MinValue;
+        _jeopardyCachedAt = DateTimeOffset.MinValue;
         _logger.LogInformation("Added {Count} format starter questions", added);
     }
 }

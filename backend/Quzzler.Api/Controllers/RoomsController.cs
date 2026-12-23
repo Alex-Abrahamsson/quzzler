@@ -17,21 +17,33 @@ public sealed class RoomsController(RoomService rooms) : ControllerBase
     [HttpPost("{code}/start")]
     public async Task<IActionResult> Start(string code, StartRoomRequest request, CancellationToken ct)
     {
-        var status = await rooms.StartAsync(code, request.HostKey, request.Mode, ct);
+        var status = await rooms.StartAsync(code, request.HostKey, request.Mode, request.GameType, ct);
 
         return status switch
         {
             StartStatus.Started => NoContent(),
             StartStatus.InvalidMode => BadRequest(new { error = "Ogiltig spelform." }),
+            StartStatus.InvalidGameType => BadRequest(new { error = "Ogiltigt spelläge." }),
             StartStatus.RoomNotFound => NotFound(new { error = "Rummet finns inte." }),
             StartStatus.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new { error = "Du styr inte det här rummet." }),
             StartStatus.NoPlayers => Conflict(new { error = "Minst en spelare måste ha gått med." }),
             StartStatus.NoOpponents => Conflict(new { error = "Utslagning behöver minst två spelare." }),
             StartStatus.NoQuestions => Conflict(new { error = "Det finns inga giltiga frågor för vald spelform." }),
             StartStatus.NoBonusQuestions => Conflict(new { error = "Frågebanken behöver fler frågor för bonusrundan." }),
+            StartStatus.NoJeopardyQuestions => Conflict(new { error = "Jeopardy behöver minst sex kategorier med fem frågor vardera." }),
             _ => Conflict(new { error = "Spelet har redan startat." }),
         };
     }
+
+    [HttpPost("{code}/jeopardy/select")]
+    public async Task<IActionResult> SelectJeopardyCell(
+        string code, SelectJeopardyCellRequest request, CancellationToken ct) =>
+        JeopardyActionResponse(await rooms.SelectJeopardyCellAsync(code, request, ct));
+
+    [HttpPost("{code}/jeopardy/buzz")]
+    public async Task<IActionResult> BuzzJeopardy(
+        string code, JeopardyBuzzRequest request, CancellationToken ct) =>
+        JeopardyActionResponse(await rooms.BuzzJeopardyAsync(code, request, ct));
 
     [HttpPost("{code}/advance")]
     public async Task<IActionResult> Advance(string code, AdvanceRoomRequest request, CancellationToken ct)
@@ -60,6 +72,21 @@ public sealed class RoomsController(RoomService rooms) : ControllerBase
             RestartStatus.RoomNotFound => NotFound(new { error = "Rummet finns inte." }),
             RestartStatus.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new { error = "Du styr inte det här rummet." }),
             _ => Conflict(new { error = "Spelet är inte slut än." }),
+        };
+    }
+
+    [HttpPost("{code}/end")]
+    public async Task<IActionResult> End(string code, EndRoomRequest request, CancellationToken ct)
+    {
+        var status = await rooms.EndAsync(code, request.HostKey, ct);
+
+        return status switch
+        {
+            EndStatus.Ended => NoContent(),
+            EndStatus.RoomNotFound => NotFound(new { error = "Rummet finns inte." }),
+            EndStatus.Forbidden => StatusCode(StatusCodes.Status403Forbidden,
+                new { error = "Du styr inte det här rummet." }),
+            _ => Conflict(new { error = "Spelet är inte igång." }),
         };
     }
 
@@ -117,6 +144,20 @@ public sealed class RoomsController(RoomService rooms) : ControllerBase
         PlayerActionStatus.AlreadySubmitted => Conflict(new { error = "Ditt val är redan skickat." }),
         PlayerActionStatus.TooLate => Conflict(new { error = "Tiden för valet är slut." }),
         _ => Conflict(new { error = "Det går inte att göra valet just nu." }),
+    };
+
+    private IActionResult JeopardyActionResponse(JeopardyActionStatus status) => status switch
+    {
+        JeopardyActionStatus.Accepted => NoContent(),
+        JeopardyActionStatus.RoomNotFound => NotFound(new { error = "Rummet finns inte." }),
+        JeopardyActionStatus.Forbidden => StatusCode(StatusCodes.Status403Forbidden,
+            new { error = "Du får inte göra detta val." }),
+        JeopardyActionStatus.InvalidCell => BadRequest(new { error = "Ogiltig Jeopardy-ruta." }),
+        JeopardyActionStatus.Stale => Conflict(new { error = "Spelplanen har redan ändrats." }),
+        JeopardyActionStatus.AlreadyUsed => Conflict(new { error = "Den rutan är redan använd." }),
+        JeopardyActionStatus.AlreadyActed => Conflict(new { error = "Du har redan buzzat på den här frågan." }),
+        JeopardyActionStatus.TooLate => Conflict(new { error = "Buzzertiden är slut." }),
+        _ => Conflict(new { error = "Jeopardy-spelet är inte i rätt läge." }),
     };
 
     [HttpPost("{code}/join")]

@@ -156,6 +156,8 @@ public sealed partial class RoomService
             [$"rooms/{code}/betPlaced"] = null,
             [$"roomSecrets/{code}/answers"] = null,
             [$"roomSecrets/{code}/bets"] = null,
+            [$"roomSecrets/{code}/correctAnswer"] = null,
+            [$"roomSecrets/{code}/acceptedAnswers"] = null,
         };
 }
 

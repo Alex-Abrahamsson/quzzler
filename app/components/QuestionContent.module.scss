@@ -12,6 +12,13 @@
   color: var(--color-success);
 }
 
+.textAnswer {
+  margin: 0;
+  color: var(--color-success);
+  font-size: clamp(2rem, 5vw, 4rem);
+  font-weight: 800;
+}
+
 .order {
   margin: 0;
   text-align: left;

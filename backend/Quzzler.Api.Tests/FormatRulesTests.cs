@@ -78,12 +78,24 @@ public class FormatRulesTests
     }
 
     [Fact]
+    public void TextAnswersRequireOneNonblankBoundedTextValue()
+    {
+        Assert.True(FormatRules.ValidAnswer(Question("Text"), new("a", AnswerText: "Cher")));
+        Assert.False(FormatRules.ValidAnswer(Question("Text"), new("a")));
+        Assert.False(FormatRules.ValidAnswer(Question("Text"), new("a", AnswerText: " ")));
+        Assert.False(FormatRules.ValidAnswer(Question("Text"), new("a", 0, AnswerText: "Cher")));
+        Assert.False(FormatRules.ValidAnswer(Question("Text"), new("a", AnswerText: new string('x', 101))));
+    }
+
+    [Fact]
     public void FirestoreFormatsRequireTheirCorrectAnswerAndSafeLocalMedia()
     {
         Assert.True(new QuestionDocument { Kind = "Number", Text = "T", CorrectNumber = 10 }.IsValid);
         Assert.False(new QuestionDocument { Kind = "Number", Text = "T" }.IsValid);
         Assert.True(new QuestionDocument { Kind = "Sort", Text = "T", Options = ["A", "B", "C", "D"], CorrectOrder = [3, 1, 2, 0] }.IsValid);
         Assert.False(new QuestionDocument { Kind = "Sort", Text = "T", Options = ["A", "B", "C", "D"], CorrectOrder = [0, 0, 2, 3] }.IsValid);
+        Assert.True(new QuestionDocument { Kind = "Text", Text = "Clue", Answer = "Cher" }.IsValid);
+        Assert.False(new QuestionDocument { Kind = "Text", Text = "Clue" }.IsValid);
         var media = new QuestionDocument { Kind = "Image", Text = "T", Options = ["A", "B", "C", "D"], MediaUrl = "/media/shape.svg" };
         Assert.True(media.IsValid);
         media.MediaUrl = "/media/../secrets";

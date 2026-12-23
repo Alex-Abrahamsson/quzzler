@@ -48,6 +48,10 @@
   }
 }
 
+.jeopardyAnswer {
+  text-transform: none;
+}
+
 .button {
   padding: 1rem;
   border: 0;
@@ -113,4 +117,33 @@
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+.jeopardyCategories,
+.jeopardyValues {
+  display: grid;
+  gap: 0.6rem;
+  width: min(100%, 32rem);
+}
+
+.jeopardyCategories {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.jeopardyValues {
+  grid-template-columns: 1fr;
+}
+
+.jeopardyCategories .linkButton {
+  min-height: 4rem;
+  padding: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.8rem;
+  background: var(--color-surface);
+  color: var(--color-foreground);
+  font-weight: 700;
+}
+
+.jeopardyValues .button {
+  min-height: 3.75rem;
 }

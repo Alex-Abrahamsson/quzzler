@@ -44,10 +44,16 @@ The API removes rooms older than `RoomCleanup:MaxAgeHours` (default 6) every
 On Azure Free F1, cleanup pauses while the API is asleep and resumes on startup.
 On Basic or higher, **Always On** keeps background cleanup running.
 
-Questions live in the Firestore `questions` collection
+Quiz questions live in the Firestore `questions` collection
 (`category`, `text`, `options` (4), `correctIndex`). If the collection is empty
 on startup, the API seeds it from `backend/Quzzler.Api/Data/questions.seed.json`.
 Each game picks `Rooms:QuestionsPerGame` (default 10) random questions.
+Jeopardy has its own Firestore `jeopardyQuestions` collection, seeded from
+`backend/Quzzler.Api/Data/jeopardyQuestions.seed.json` when empty. Jeopardy
+documents use `text` for the clue, `answer` for the canonical answer, and
+optional `acceptedAnswers` for aliases such as first or last names. Matching
+ignores case, spaces and punctuation and tolerates one character typo for
+answers of at least four characters.
 The API also needs `Firebase__ProjectId`.
 
 ## Game modes
@@ -69,13 +75,30 @@ not expose correctness before the question ends.
 
 `POST /api/rooms/{code}/start` accepts `hostKey` and optional `mode`
 (`Standard`, `FastestFirst`, `PointThief`, `DoubleOrNothing`, `Final`, `Mixed`;
-defaults to `Standard` for older clients).
+defaults to `Standard` for older clients). Optional `gameType` is `Quiz` or
+`Jeopardy`; it defaults to `Quiz`.
 Room state now includes `RoundIntro`, `rounds`, `roundIndex` and `introEndsAt`.
 The TV requests advance after the introduction; the server checks its deadline.
 Restart clears the round plan while keeping the room and players.
+`POST /api/rooms/{code}/end` accepts `hostKey` and ends an active game,
+returning the existing room and players to the lobby.
 Advance requests from the TV include `expectedState` and `expectedVersion`
 (question `startedAt`, betting `startedAt`, or `introEndsAt` during an introduction) to reject
 duplicate or outdated transitions.
+
+## Jeopardy
+
+Choose **Jeopardy** when starting a room to play a separate server-managed
+game. The board has six categories and five questions worth 100–500 points.
+Categories and clues are drawn only from the separate Firestore
+`jeopardyQuestions` collection. Each of six categories must have at least five
+unique questions; the API rejects the start if the bank cannot fill the board.
+The first chooser is selected randomly, then the last player to
+answer correctly chooses the next cell. The clue appears on the TV for five
+seconds, followed by a 15-second phone buzzer window. The first buzz gets
+20 seconds to answer. Wrong answers lose the cell value and let players who
+have not buzzed try; unanswered timeouts do not deduct points. The TV reveals
+the result for six seconds before returning to the board.
 
 Point Thief keeps ordinary answer points. After the reveal, the earliest
 correct player gets a wheel containing every opponent. Ties for the earliest

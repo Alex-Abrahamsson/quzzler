@@ -29,11 +29,18 @@ public sealed class QuestionDocument
     [FirestoreProperty("mediaUrl")]
     public string? MediaUrl { get; set; }
 
+    [FirestoreProperty("answer")]
+    public string Answer { get; set; } = "";
+
+    [FirestoreProperty("acceptedAnswers")]
+    public List<string> AcceptedAnswers { get; set; } = [];
+
     public bool IsValid =>
         !string.IsNullOrWhiteSpace(Text) &&
         (Kind switch
         {
             "Choice" => ValidChoices,
+            "Text" => ValidTextAnswer,
             "Image" or "Audio" => ValidChoices && MediaUrl is not null &&
                 MediaUrl.StartsWith("/media/", StringComparison.Ordinal) &&
                 !MediaUrl.Contains("..", StringComparison.Ordinal),
@@ -44,4 +51,8 @@ public sealed class QuestionDocument
         });
 
     private bool ValidChoices => Options.Count == 4 && CorrectIndex is >= 0 and < 4;
+
+    private bool ValidTextAnswer =>
+        !string.IsNullOrWhiteSpace(Answer) && Answer.Length <= 100 &&
+        AcceptedAnswers.All(answer => !string.IsNullOrWhiteSpace(answer) && answer.Length <= 100);
 }

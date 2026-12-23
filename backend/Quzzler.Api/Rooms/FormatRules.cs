@@ -5,11 +5,14 @@ public static class FormatRules
     public static bool ValidAnswer(QuestionRecord question, AnswerRequest answer) => question.Kind switch
     {
         "Number" => answer.OptionIndex == -1 && answer.Order is null &&
-            answer.Number is { } number && double.IsFinite(number) && Math.Abs(number) <= 1e12,
-        "Sort" => answer.OptionIndex == -1 && answer.Number is null && answer.Order is { Length: 4 } &&
+            answer.AnswerText is null && answer.Number is { } number && double.IsFinite(number) && Math.Abs(number) <= 1e12,
+        "Sort" => answer.OptionIndex == -1 && answer.Number is null && answer.AnswerText is null &&
+            answer.Order is { Length: 4 } &&
             answer.Order.Order().SequenceEqual(new[] { 0, 1, 2, 3 }),
         "Choice" or "Image" or "Audio" => answer.Order is null && answer.Number is null &&
-            answer.OptionIndex >= 0 && answer.OptionIndex < (question.Options?.Length ?? 0),
+            answer.AnswerText is null && answer.OptionIndex >= 0 && answer.OptionIndex < (question.Options?.Length ?? 0),
+        "Text" => answer.OptionIndex == -1 && answer.Order is null && answer.Number is null &&
+            answer.AnswerText is { Length: > 0 and <= 100 } answerText && !string.IsNullOrWhiteSpace(answerText),
         _ => false,
     };
 

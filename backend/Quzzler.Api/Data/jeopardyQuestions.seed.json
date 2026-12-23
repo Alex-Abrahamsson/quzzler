@@ -1,0 +1,212 @@
+[
+  {
+    "category": "Börjar på CH",
+    "text": "En art i detta sydamerikanska gnagarsläkte är akut hotad.",
+    "kind": "Text",
+    "answer": "Chinchilla",
+    "acceptedAnswers": ["Chinchilla chinchilla", "Kortsvansad chinchilla"]
+  },
+  {
+    "category": "Börjar på CH",
+    "text": "Artisten bakom låtarna Believe och If I Could Turn Back Time.",
+    "kind": "Text",
+    "answer": "Cher",
+    "acceptedAnswers": ["Cherilyn Sarkisian"]
+  },
+  {
+    "category": "Börjar på CH",
+    "text": "Den kinesiska storstaden som är känd för sin bas för jättepandor.",
+    "kind": "Text",
+    "answer": "Chengdu",
+    "acceptedAnswers": []
+  },
+  {
+    "category": "Börjar på CH",
+    "text": "Het liten frukt som används som krydda och finns i många sorter.",
+    "kind": "Text",
+    "answer": "Chili",
+    "acceptedAnswers": ["Chilli", "Chilipeppar", "Chile"]
+  },
+  {
+    "category": "Börjar på CH",
+    "text": "Söt godsak som görs av kakaobönor och finns både mörk och ljus.",
+    "kind": "Text",
+    "answer": "Choklad",
+    "acceptedAnswers": ["Chocolate"]
+  },
+  {
+    "category": "De är valår",
+    "text": "Världens största djur, trots att det lever helt i havet.",
+    "kind": "Text",
+    "answer": "Blåval",
+    "acceptedAnswers": ["Blå val"]
+  },
+  {
+    "category": "De är valår",
+    "text": "Tandvalen med en lång, spiralvriden bet som sticker ut framför huvudet.",
+    "kind": "Text",
+    "answer": "Narval",
+    "acceptedAnswers": ["Narhval", "Narwhal"]
+  },
+  {
+    "category": "De är valår",
+    "text": "Valen som är känd för sina sånger och långa bröstfenor.",
+    "kind": "Text",
+    "answer": "Knölval",
+    "acceptedAnswers": ["Puckelval", "Humpback whale"]
+  },
+  {
+    "category": "De är valår",
+    "text": "Svartvit tandval vars engelska namn betyder ungefär \"mördare av valar\".",
+    "kind": "Text",
+    "answer": "Späckhuggare",
+    "acceptedAnswers": ["Orca", "Killer whale"]
+  },
+  {
+    "category": "De är valår",
+    "text": "Den största tandvalen, med ett enormt blockformat huvud.",
+    "kind": "Text",
+    "answer": "Kaskelot",
+    "acceptedAnswers": ["Kaskelotval", "Sperm whale"]
+  },
+  {
+    "category": "Vänder på steken",
+    "text": "Liten paddelfarkost vars namn blir likadant baklänges.",
+    "kind": "Text",
+    "answer": "Kajak",
+    "acceptedAnswers": []
+  },
+  {
+    "category": "Vänder på steken",
+    "text": "Teknik med radiovågor som kan upptäcka flygplan och oväder; ordet speglas baklänges.",
+    "kind": "Text",
+    "answer": "Radar",
+    "acceptedAnswers": []
+  },
+  {
+    "category": "Vänder på steken",
+    "text": "Kort förnamn som också är ett palindrom.",
+    "kind": "Text",
+    "answer": "Anna",
+    "acceptedAnswers": []
+  },
+  {
+    "category": "Vänder på steken",
+    "text": "Att ge ett spädbarn bröstmjölk; ordet blir likadant baklänges.",
+    "kind": "Text",
+    "answer": "Amma",
+    "acceptedAnswers": []
+  },
+  {
+    "category": "Vänder på steken",
+    "text": "Adjektiv som kan betyda både vänlig och ovanlig; det är också ett palindrom.",
+    "kind": "Text",
+    "answer": "Rar",
+    "acceptedAnswers": []
+  },
+  {
+    "category": "Inte vad det verkar",
+    "text": "Den här röda salladsfavoriten är botaniskt en frukt.",
+    "kind": "Text",
+    "answer": "Tomat",
+    "acceptedAnswers": []
+  },
+  {
+    "category": "Inte vad det verkar",
+    "text": "Den här \"nöten\" växer under jord och är släkt med ärtor.",
+    "kind": "Text",
+    "answer": "Jordnöt",
+    "acceptedAnswers": ["Jord nöt"]
+  },
+  {
+    "category": "Inte vad det verkar",
+    "text": "Australiskt pungdjur som ofta kallas björn, trots att det inte är en björn.",
+    "kind": "Text",
+    "answer": "Koala",
+    "acceptedAnswers": ["Koalabjörn"]
+  },
+  {
+    "category": "Inte vad det verkar",
+    "text": "Gelélikt havsdjur som inte är en fisk utan tillhör nässeldjuren.",
+    "kind": "Text",
+    "answer": "Manet",
+    "acceptedAnswers": ["Brännmanet"]
+  },
+  {
+    "category": "Inte vad det verkar",
+    "text": "I vardagstal ett bär, men botaniskt en skenfrukt med små nötter utanpå.",
+    "kind": "Text",
+    "answer": "Jordgubbe",
+    "acceptedAnswers": ["Trädgårdsjordgubbe"]
+  },
+  {
+    "category": "Bakom boken",
+    "text": "Vem skrev barnboken Pippi Långstrump?",
+    "kind": "Text",
+    "answer": "Astrid Lindgren",
+    "acceptedAnswers": ["Astrid", "Lindgren"]
+  },
+  {
+    "category": "Bakom boken",
+    "text": "Författaren som skapade detektiven Sherlock Holmes.",
+    "kind": "Text",
+    "answer": "Arthur Conan Doyle",
+    "acceptedAnswers": ["Arthur", "Doyle", "Conan Doyle"]
+  },
+  {
+    "category": "Bakom boken",
+    "text": "Författaren och illustratören bakom Mumintrollen.",
+    "kind": "Text",
+    "answer": "Tove Jansson",
+    "acceptedAnswers": ["Tove", "Jansson"]
+  },
+  {
+    "category": "Bakom boken",
+    "text": "Författaren bakom Bilbo och Sagan om ringen.",
+    "kind": "Text",
+    "answer": "J. R. R. Tolkien",
+    "acceptedAnswers": ["Tolkien"]
+  },
+  {
+    "category": "Bakom boken",
+    "text": "Författaren som skapade Nalle Puh.",
+    "kind": "Text",
+    "answer": "A. A. Milne",
+    "acceptedAnswers": ["Milne", "Alan Alexander Milne"]
+  },
+  {
+    "category": "Fakta som låter påhittade",
+    "text": "Det här djuret har tre hjärtan.",
+    "kind": "Text",
+    "answer": "Bläckfisk",
+    "acceptedAnswers": ["Octopus"]
+  },
+  {
+    "category": "Fakta som låter påhittade",
+    "text": "Planeten vars dygn är längre än dess år.",
+    "kind": "Text",
+    "answer": "Venus",
+    "acceptedAnswers": []
+  },
+  {
+    "category": "Fakta som låter påhittade",
+    "text": "Pungdjuret som lämnar efter sig nästan kubformad avföring.",
+    "kind": "Text",
+    "answer": "Wombat",
+    "acceptedAnswers": ["Vombat"]
+  },
+  {
+    "category": "Fakta som låter påhittade",
+    "text": "Botaniskt ett bär, trots att många tror att det inte är det.",
+    "kind": "Text",
+    "answer": "Banan",
+    "acceptedAnswers": ["Banana"]
+  },
+  {
+    "category": "Fakta som låter påhittade",
+    "text": "Landet vars nationaldjur är en enhörning.",
+    "kind": "Text",
+    "answer": "Skottland",
+    "acceptedAnswers": ["Scotland"]
+  }
+]

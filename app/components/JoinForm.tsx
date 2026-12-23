@@ -10,6 +10,7 @@ import TimerBar from "./TimerBar";
 import BetControls from "./BetControls";
 import BonusControls from "./BonusControls";
 import FormatControls from "./FormatControls";
+import JeopardyControls from "./JeopardyControls";
 import styles from "./JoinForm.module.scss";
 
 export default function JoinForm() {
@@ -324,6 +325,17 @@ function Controller({
           Lämna rummet
         </button>
       </main>
+    );
+  }
+
+  if (room.gameType === "Jeopardy") {
+    return (
+      <JeopardyControls
+        code={code}
+        playerId={playerId}
+        playerKey={playerKey}
+        room={room}
+      />
     );
   }
 

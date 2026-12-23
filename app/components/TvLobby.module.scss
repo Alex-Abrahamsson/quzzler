@@ -164,3 +164,82 @@
   font-weight: 700;
   cursor: pointer;
 }
+
+.endGameButton {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 10;
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--color-error);
+  border-radius: 0.75rem;
+  background: var(--color-surface);
+  color: var(--color-error);
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+}
+
+.jeopardyBoard {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(0.25rem, 1vw, 0.75rem);
+  width: min(100%, 100rem);
+}
+
+.jeopardyColumn {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.25rem, 0.8vw, 0.6rem);
+  min-width: 0;
+
+  h2 {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: clamp(3rem, 7vw, 6rem);
+    margin: 0;
+    padding: 0.25rem;
+    border-radius: 0.4rem;
+    background: var(--color-surface);
+    font-size: clamp(0.65rem, 1.7vw, 1.5rem);
+    overflow-wrap: anywhere;
+
+    &[data-exhausted="true"] {
+      background: var(--color-border);
+      color: var(--color-muted);
+    }
+  }
+}
+
+.jeopardyCell {
+  display: grid;
+  place-items: center;
+  min-height: clamp(3rem, 9vw, 7.5rem);
+  border: 1px solid var(--color-border);
+  border-radius: 0.4rem;
+  background: var(--color-accent);
+  color: #fff;
+  font-size: clamp(1rem, 4vw, 3rem);
+  font-weight: 800;
+
+  &[data-used="true"] {
+    visibility: hidden;
+  }
+}
+
+@media (max-width: 600px) {
+  .jeopardyBoard {
+    gap: 0.2rem;
+  }
+
+  .jeopardyColumn h2 {
+    min-height: 3rem;
+    font-size: 0.6rem;
+  }
+}

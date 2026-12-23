@@ -8,6 +8,7 @@ import {
   ApiError,
   advanceRoom,
   createRoom,
+  endRoom,
   restartRoom,
   startRoom,
 } from "../lib/api";
@@ -17,6 +18,7 @@ import { gameModes, roundDetails, type GameMode } from "../lib/rounds";
 import QuestionContent from "./QuestionContent";
 import TimerBar from "./TimerBar";
 import SpinWheel from "./SpinWheel";
+import { JeopardyRules } from "../lib/jeopardy";
 import styles from "./TvLobby.module.scss";
 
 const REVEAL_MS = 6000;
@@ -136,6 +138,7 @@ function Lobby({
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
   const [mode, setMode] = useState<GameMode>("Mixed");
+  const [gameType, setGameType] = useState<"Quiz" | "Jeopardy">("Quiz");
   const [serverOffset, setServerOffset] = useState(0);
   const round = room?.rounds[room.roundIndex];
 
@@ -156,11 +159,24 @@ function Lobby({
     }
   }
 
+  async function handleEnd() {
+    if (!window.confirm("Avsluta spelet och återgå till lobbyn?")) return;
+    setBusy(true);
+    setError("");
+    try {
+      await endRoom(code, hostKey);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Något gick fel.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleStart() {
     setBusy(true);
     setError("");
     try {
-      await startRoom(code, hostKey, mode);
+      await startRoom(code, hostKey, mode, gameType);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Något gick fel.");
     } finally {
@@ -181,12 +197,21 @@ function Lobby({
   const wheelDeadline = state === "WheelSpinning" ? room?.wheel?.stopDeadlineAt
     : state === "WheelStopping" ? room?.wheel?.endsAt
     : state === "WheelResult" ? room?.wheel?.resultEndsAt : undefined;
+  const jeopardyTimer = room?.gameType === "Jeopardy" && (
+    state === "JeopardyReading" || state === "JeopardyBuzz" ||
+    state === "JeopardyAnswer" || state === "JeopardyReveal"
+  );
   const activePlayers = room?.lives ? players.filter((player) => (room.lives?.[player.id] ?? 0) > 0).length : players.length;
   const everyoneAnswered = state === "BonusPlaying"
     ? Boolean(room?.bonus && room.answered[room.bonus.winnerId])
     : activePlayers > 0 && answeredCount >= activePlayers;
   const betCount = Object.keys(room?.betPlaced ?? {}).length;
   const everyoneBet = players.length > 0 && betCount >= players.length;
+  const endGameButton = (
+    <button className={styles.endGameButton} disabled={busy} onClick={handleEnd} type="button">
+      {busy ? "Avslutar..." : "Avsluta spel"}
+    </button>
+  );
 
   useEffect(() => {
     let delay: number;
@@ -203,6 +228,8 @@ function Lobby({
     } else if ((state === "WheelSpinning" || state === "WheelStopping" || state === "WheelResult") &&
                wheelDeadline != null) {
       delay = Math.max(0, wheelDeadline - Date.now() - serverOffset) + 300;
+    } else if (jeopardyTimer && endsAt != null) {
+      delay = Math.max(0, endsAt - Date.now() - serverOffset) + 300;
     } else {
       return;
     }
@@ -226,7 +253,7 @@ function Lobby({
       clearTimeout(retryTimer);
     };
   }, [state, questionIndex, endsAt, startedAt, introEndsAt, bettingStartedAt, bettingEndsAt, bonusDeadline,
-    wheelDeadline, serverOffset, everyoneAnswered, everyoneBet, code, hostKey, retry]);
+    wheelDeadline, jeopardyTimer, serverOffset, everyoneAnswered, everyoneBet, code, hostKey, retry]);
 
   if (room === null) {
     return (
@@ -249,6 +276,86 @@ function Lobby({
         <p className={styles.hint}>{round.questionCount} frågor – gör er redo!</p>
         <Scoreboard room={room} />
         {error && <p className={styles.error}>{error}</p>}
+        {endGameButton}
+      </main>
+    );
+  }
+
+  if (room?.gameType === "Jeopardy" && room.state === "JeopardyBoard" && room.jeopardy) {
+    const chooser = players.find((player) => player.id === room.jeopardy?.chooserId)?.name;
+    return (
+      <main className={styles.screen}>
+        <h1 className={styles.title}>Jeopardy</h1>
+        <p className={styles.hint}>{chooser} väljer kategori och poäng på mobilen.</p>
+        <div className={styles.jeopardyBoard}>
+          {room.jeopardy.categories.map((category, categoryIndex) => (
+            <div className={styles.jeopardyColumn} key={category}>
+              <h2 data-exhausted={[0, 1, 2, 3, 4].every(
+                (row) => room.jeopardy?.usedCells[row * room.jeopardy.categories.length + categoryIndex] === true,
+              )}>
+                {category}
+              </h2>
+              {[100, 200, 300, 400, 500].map((value, row) => {
+                const used = room.jeopardy?.usedCells[row * room.jeopardy.categories.length + categoryIndex];
+                return <div className={styles.jeopardyCell} data-used={used} key={value}>{used ? " " : value}</div>;
+              })}
+            </div>
+          ))}
+        </div>
+        <Scoreboard room={room} />
+        {error && <p className={styles.error}>{error}</p>}
+        {endGameButton}
+      </main>
+    );
+  }
+
+  if (room?.gameType === "Jeopardy" && room.currentQuestion && room.jeopardy &&
+      ["JeopardyReading", "JeopardyBuzz", "JeopardyAnswer", "JeopardyReveal"].includes(room.state)) {
+    const cell = room.jeopardy.selectedCell ?? 0;
+    const category = room.jeopardy.categories[cell % room.jeopardy.categories.length];
+    const value = (Math.floor(cell / room.jeopardy.categories.length) + 1) * 100;
+    const answerer = players.find((player) => player.id === room.jeopardy?.answererId)?.name;
+    const lastAnswerer = players.find((player) => player.id === room.jeopardy?.lastAnswererId)?.name;
+    const timerStart = room.state === "JeopardyReading" ? room.currentQuestion.startedAt
+      : room.state === "JeopardyAnswer" ? room.currentQuestion.endsAt - JeopardyRules.answerMs
+      : room.state === "JeopardyReveal" ? room.currentQuestion.endsAt - REVEAL_MS
+      : room.currentQuestion.endsAt - JeopardyRules.buzzMs;
+    return (
+      <main className={styles.screen}>
+        <p className={styles.subtitle}>{category} · {value} poäng</p>
+        <h1 className={styles.question}>{room.currentQuestion.text}</h1>
+        <TimerBar startedAt={timerStart} endsAt={room.currentQuestion.endsAt} />
+        {room.state === "JeopardyReading" && <p className={styles.hint}>Läs frågan – buzzern öppnas om 5 sekunder</p>}
+        {room.state === "JeopardyBuzz" && (
+          <>
+            <p className={styles.hint}>Tryck BUZZ på mobilen först för att få svara!</p>
+            {room.jeopardy.lastAnswerTimedOut && (
+              <p className={styles.error}>Svarstiden tog slut. Övriga spelare kan buzzra.</p>
+            )}
+            {room.jeopardy.lastAnswerCorrect === false && lastAnswerer && (
+              <p className={styles.error}>{lastAnswerer} svarade fel. Övriga spelare kan buzzra.</p>
+            )}
+          </>
+        )}
+        {room.state === "JeopardyAnswer" && (
+          <>
+            <p className={styles.hint}>{answerer} svarar på mobilen!</p>
+            <QuestionContent key={room.currentQuestion.startedAt} question={room.currentQuestion} />
+          </>
+        )}
+        {room.state === "JeopardyReveal" && room.reveal && (
+          <>
+            <p className={styles.hint}>
+              {room.jeopardy.lastAnswerTimedOut ? "Svarstiden tog slut"
+                : room.jeopardy.lastAnswererId && room.jeopardy.lastAnswerCorrect === false
+                  ? `${lastAnswerer} svarade fel` : "Ingen svarade rätt"}
+            </p>
+            <QuestionContent key={room.currentQuestion.startedAt} question={room.currentQuestion} reveal={room.reveal} />
+            <Scoreboard room={room} showGained />
+          </>
+        )}
+        {error && <p className={styles.error}>{error}</p>}
+        {endGameButton}
       </main>
     );
   }
@@ -263,6 +370,7 @@ function Lobby({
         <p className={styles.hint}>{betCount} av {players.length} har satsat</p>
         <Scoreboard room={room} />
         {error && <p className={styles.error}>{error}</p>}
+        {endGameButton}
       </main>
     );
   }
@@ -277,6 +385,7 @@ function Lobby({
         <p className={styles.hint}>Välj på mobilen. Bara frågevinsten riskeras.</p>
         <TimerBar startedAt={bonus.startedAt} endsAt={bonus.endsAt} />
         {error && <p className={styles.error}>{error}</p>}
+        {endGameButton}
       </main>
     );
   }
@@ -306,6 +415,7 @@ function Lobby({
           {answeredCount} av {bonusPlaying ? 1 : activePlayers} har svarat
         </p>
         {error && <p className={styles.error}>{error}</p>}
+        {endGameButton}
       </main>
     );
   }
@@ -323,6 +433,7 @@ function Lobby({
         )}
         <Scoreboard room={room} showGained />
         {error && <p className={styles.error}>{error}</p>}
+        {endGameButton}
       </main>
     );
   }
@@ -350,6 +461,7 @@ function Lobby({
         {room.state === "WheelStopping" && <p className={styles.hint}>Hjulet saktar ner...</p>}
         {settled && <Scoreboard room={room} />}
         {error && <p className={styles.error}>{error}</p>}
+        {endGameButton}
       </main>
     );
   }
@@ -397,24 +509,42 @@ function Lobby({
         ))}
       </ul>
       <fieldset className={styles.modes} disabled={busy}>
-        <legend>Spelform</legend>
-        {gameModes.map((option) => (
-          <label key={option.mode}>
-            <input
-              type="radio"
-              name="mode"
-              value={option.mode}
-              checked={mode === option.mode}
-              onChange={() => setMode(option.mode)}
-            />
-            {option.title}
-          </label>
-        ))}
+        <legend>Speltyp</legend>
+        <label>
+          <input type="radio" name="gameType" value="Quiz" checked={gameType === "Quiz"}
+            onChange={() => setGameType("Quiz")} />
+          Quiz med olika fråge- och rundtyper
+        </label>
+        <label>
+          <input type="radio" name="gameType" value="Jeopardy" checked={gameType === "Jeopardy"}
+            onChange={() => setGameType("Jeopardy")} />
+          Jeopardy
+        </label>
       </fieldset>
-      {mode === "Mixed" && (
+      {gameType === "Quiz" && (
+        <fieldset className={styles.modes} disabled={busy}>
+          <legend>Quizspelform</legend>
+          {gameModes.map((option) => (
+            <label key={option.mode}>
+              <input
+                type="radio"
+                name="mode"
+                value={option.mode}
+                checked={mode === option.mode}
+                onChange={() => setMode(option.mode)}
+              />
+              {option.title}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {gameType === "Quiz" && mode === "Mixed" && (
         <p className={styles.hint}>Quiz → Snabbast först → Poängtjuven → Dubbelt eller inget → Slutrunda</p>
       )}
-      {mode === "Final" && <p className={styles.hint}>En finalfråga. Alla börjar med 1000 poäng att satsa.</p>}
+      {gameType === "Quiz" && mode === "Final" && <p className={styles.hint}>En finalfråga. Alla börjar med 1000 poäng att satsa.</p>}
+      {gameType === "Jeopardy" && (
+        <p className={styles.hint}>6 kategorier · 5 frågor per kategori · 100–500 poäng. Rätt svar väljer nästa ruta.</p>
+      )}
       {players.length === 0 ? (
         <p className={styles.hint}>Väntar på spelare...</p>
       ) : (
